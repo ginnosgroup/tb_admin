@@ -2564,7 +2564,9 @@ public class ServiceOrderManageController extends BaseController {
         if (reviewState != null && !"".equals(reviewState))
             reviewStateList = new ArrayList<>(Arrays.asList(reviewState.split(",")));
         Integer newMaraId = getMaraId(request);
-        if (newMaraId != null) {
+        // 该 Mara 的数据查询范围与超级管理员一致，跳过 Mara/文案/顾问的区域与状态收窄
+        boolean superAdminScopeMara = isSuperAdminScopeMara(newMaraId);
+        if (newMaraId != null && !superAdminScopeMara) {
             excludeTypeList = ListUtil.buildArrayList("ZX");
             maraId = newMaraId;
             excludeState = ReviewAdviserStateEnum.PENDING.toString();
@@ -2576,7 +2578,7 @@ public class ServiceOrderManageController extends BaseController {
 //			reviewStateList.add(ServiceOrderReviewStateEnum.OFFICIAL.toString());
         }
         Integer newOfficialId = getOfficialId(request);
-        if (newOfficialId != null) {
+        if (newOfficialId != null && !superAdminScopeMara) {
             excludeTypeList = ListUtil.buildArrayList("ZX");
             if (getOfficialAdminId(request) == null)
                 officialId = newOfficialId; // 非文案管理员就只显示自己的单子
@@ -2599,7 +2601,8 @@ public class ServiceOrderManageController extends BaseController {
             super.setGetHeader(response);
             // 处理顾问管理员
             AdminUserLoginInfo adminUserLoginInfo = getAdminUserLoginInfo(request);
-            if (adminUserLoginInfo != null && "GW".equalsIgnoreCase(adminUserLoginInfo.getApList())
+            if (!superAdminScopeMara && adminUserLoginInfo != null
+                    && "GW".equalsIgnoreCase(adminUserLoginInfo.getApList())
                     && adminUserLoginInfo.getRegionId() != null && adminUserLoginInfo.getRegionId() > 0) {
                 List<RegionDTO> regionList = regionService.listRegion(adminUserLoginInfo.getRegionId());
                 adviserRegionIdList = ListUtil.buildArrayList(adminUserLoginInfo.getRegionId());
@@ -2611,9 +2614,11 @@ public class ServiceOrderManageController extends BaseController {
                     adviserRegionIdList.add(adminUserLoginInfo.getRegionId());
                 }
             } else {
-                Integer newAdviserId = getAdviserId(request);
-                if (newAdviserId != null)
-                    adviserId = newAdviserId;
+                if (!superAdminScopeMara) {
+                    Integer newAdviserId = getAdviserId(request);
+                    if (newAdviserId != null)
+                        adviserId = newAdviserId;
+                }
                 if (adminUserLoginInfo == null)
                     return new ListResponse<List<ServiceOrderDTO>>(false, pageSize, 0, null, "No permission !");
             }
@@ -2621,9 +2626,11 @@ public class ServiceOrderManageController extends BaseController {
             if (id != null && id > 0) {
                 List<ServiceOrderDTO> list = new ArrayList<ServiceOrderDTO>();
                 ServiceOrderDTO serviceOrder = serviceOrderManageService.getServiceOrderById(id);
+                boolean superAdminQueryScope = Boolean.TRUE.equals(isSuperAdminUser(request))
+                        || isSuperAdminScopeMara(getMaraId(request));
                 if ((serviceOrder != null && ((adviserId != null && serviceOrder.getAdviserId() == adviserId)
                         || (officialId != null && serviceOrder.getOfficialId() == officialId)))
-                        || isSuperAdminUser(request) || getOfficialAdminId(request) != null || getKjId(request) != null)
+                        || superAdminQueryScope || getOfficialAdminId(request) != null || getKjId(request) != null)
                     if (serviceOrder != null)
                         list.add(serviceOrder);
                 /*

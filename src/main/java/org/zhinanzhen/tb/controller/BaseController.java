@@ -388,6 +388,17 @@ public class BaseController {
 		return Boolean.FALSE;
 	}
 
+	/**
+	 * 与超级管理员拥有相同数据查询范围的 Mara（b_mara.id）。
+	 * 该 Mara 登录后查询服务订单时，不再按 maraId / 订单状态 / 订单类型等角色条件收窄范围。
+	 */
+	protected static final int SUPER_ADMIN_SCOPE_MARA_ID = 1000003;
+
+	// 判断当前 Mara 是否拥有与超级管理员一致的数据查询范围
+	protected boolean isSuperAdminScopeMara(Integer maraId) {
+		return maraId != null && maraId == SUPER_ADMIN_SCOPE_MARA_ID;
+	}
+
 	//获取session中的token
 	protected String token(HttpServletRequest request , String type){
 		HttpSession session = request.getSession();
