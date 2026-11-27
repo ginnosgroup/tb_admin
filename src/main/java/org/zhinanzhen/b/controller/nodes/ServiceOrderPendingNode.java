@@ -1,5 +1,7 @@
 package org.zhinanzhen.b.controller.nodes;
 
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.List;
 
 import org.springframework.stereotype.Component;
@@ -49,6 +51,7 @@ public class ServiceOrderPendingNode extends SONode {
 	 *  - 文案驳回：stateMark = REFUSE
 	 *
 	 * 规则：
+	 *  - 顾问撤回仅允许在服务订单创建的同一自然年月内操作；
 	 *  - 只要有一笔佣金订单已结算完成(state=COMPLETE)，直接拒绝本次操作；
 	 *  - 全部未结算，则放行，并在状态保存成功后删除这些佣金订单（见 saveNode）。
 	 */
@@ -56,13 +59,27 @@ public class ServiceOrderPendingNode extends SONode {
 	public Context processNode(Context context) {
 		isSingleStep = true;
 		int serviceOrderId = getServiceOrderId(context);
-		if (visaDao == null) {
-			// 兜底：DAO 未注入时不能因为校验把流程整个卡死
-			log.warn("visaDao 未注入,跳过佣金订单校验:serviceOrderId=" + serviceOrderId);
-			context.putParameter("stateMark2", "Retracted");
-			return context;
-		}
 		try {
+			if (!"REFUSE".equalsIgnoreCase((String) context.getParameter("stateMark"))) {
+				ServiceOrderDTO order = serviceOrderService.getServiceOrderById(serviceOrderId);
+				if (order == null || order.getGmtCreate() == null) {
+					context.putParameter("response", new Response<ServiceOrderDTO>(1,
+							"服务订单不存在或创建时间为空，无法撤回。", null));
+					return null;
+				}
+				YearMonth createdMonth = YearMonth.from(order.getGmtCreate().toInstant().atZone(ZoneId.systemDefault()));
+				if (!createdMonth.equals(YearMonth.now())) {
+					context.putParameter("response", new Response<ServiceOrderDTO>(1,
+							"仅允许撤回当月创建的服务订单，该订单创建于" + createdMonth + "，不允许跨年月撤回。", null));
+					return null;
+				}
+			}
+			if (visaDao == null) {
+				// 兜底：DAO 未注入时不能因为校验把流程整个卡死
+				log.warn("visaDao 未注入,跳过佣金订单校验:serviceOrderId=" + serviceOrderId);
+				context.putParameter("stateMark2", "Retracted");
+				return context;
+			}
 			List<VisaDO> visaList = visaDao.listVisaByServiceOrderId(serviceOrderId);
 			if (visaList != null && !visaList.isEmpty()) {
 				for (VisaDO visa : visaList) {

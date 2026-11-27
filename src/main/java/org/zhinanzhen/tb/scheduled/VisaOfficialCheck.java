@@ -156,6 +156,17 @@ public class VisaOfficialCheck {
             Map<Integer, ServicePackagePriceDO> servicePackagePriceDOMap = servicePackagePriceDOS.stream().collect(Collectors.toMap(ServicePackagePriceDO::getServiceId, Function.identity()));
 
             for (VisaOfficialDTO visaDTO : officialList) {
+                // 先检查父订单再创建Excel行，避免跳过时留下不完整的数据。
+                int applicantParentId = visaDTO.getServiceOrder().getApplicantParentId();
+                ServiceOrderDTO parentServiceOrder = null;
+                if (applicantParentId > 0) {
+                    parentServiceOrder = serviceOrderService.getServiceOrderById(applicantParentId);
+                    if (parentServiceOrder == null) {
+                        log.warn("[visaOfficialExcel] 父订单不存在，跳过佣金单：visaOfficialId={}, serviceOrderId={}, applicantParentId={}",
+                                visaDTO.getId(), visaDTO.getServiceOrderId(), applicantParentId);
+                        continue;
+                    }
+                }
                 HSSFRow row = sheet.createRow(i);
                 row.createCell(0).setCellValue(visaDTO.getId());
                 row.createCell(1).setCellValue(visaDTO.getServiceOrderId());
@@ -173,7 +184,7 @@ public class VisaOfficialCheck {
 //                    servicePackageType = "-" + visaDTO.getServiceOrder().getServicePackage().getType();
 //                }
                 System.out.println("当前id--------------------------" + visaDTO.getId());
-                if (visaDTO.getServiceOrder().getApplicantParentId() > 0 && "SIV".equals(serviceOrderService.getServiceOrderById(visaDTO.getServiceOrder().getApplicantParentId()).getType())) {
+                if (parentServiceOrder != null && "SIV".equals(parentServiceOrder.getType())) {
                     String type = visaDTO.getServiceOrder().getServicePackage().getType();
                     switch (type) {
                         case "CA":

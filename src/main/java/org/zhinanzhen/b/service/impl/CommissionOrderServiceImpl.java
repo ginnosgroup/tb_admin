@@ -249,7 +249,10 @@ public class CommissionOrderServiceImpl extends BaseService implements Commissio
             }
             if (commissionOrderDOS.size() > 0) {
                 for (CommissionOrderDO commissionOrderDO : commissionOrderDOS) {
-                    if (commissionOrderDO.getId() != commissionOrderDto.getId()) {
+                    // 同一服务订单的各期佣金允许共用对账code。
+                    boolean sameServiceOrder = commissionOrderDto.getServiceOrderId() > 0
+                            && commissionOrderDO.getServiceOrderId() == commissionOrderDto.getServiceOrderId();
+                    if (commissionOrderDO.getId() != commissionOrderDto.getId() && !sameServiceOrder) {
                         ServiceException se = new ServiceException("对账code:" + commissionOrderDto.getVerifyCode() + "已经存在,请重新创建新的code!");
                         se.setCode(ErrorCodeEnum.PARAMETER_ERROR.code());
                         throw se;

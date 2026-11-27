@@ -148,16 +148,19 @@ public abstract class SODecisionNode extends AbstractDecisionNode {
 			int coun = 0;
 			if (serviceOrderDto != null) {
 				coun = serviceOrderService.updateServiceOrder(serviceOrderDtoT);
+				if (coun <= 0)
+					throw new ServiceException("服务订单状态保存失败，请刷新后重试。");
 			}
 			if (serviceorderManageDto != null) {
 				coun = soDecisionNode.serviceOrderManageService.updateServiceOrderManage(serviceorderManageDto);
+				if (coun <= 0)
+					throw new ServiceException("管理订单保存失败，请刷新后重试。");
 			}
-			if (coun > 0)
-				log.info("保存流程状态成功:serviceOrderId=" + serviceOrderDtoT.getId() + ",state=" + getName());
-			else
-				log.info("保存流程状态失败:serviceOrderId=" + serviceOrderDtoT.getId() + ",state=" + getName());
+			log.info("保存流程状态成功:serviceOrderId=" + serviceOrderDtoT.getId() + ",state=" + getName());
 		} catch (ServiceException e) {
-			log.error("流程节点更新失败:" + e.getMessage());
+			log.error("流程节点更新失败:" + e.getMessage(), e);
+			context.putParameter("response", new Response<ServiceOrderDTO>(1,
+					"流程节点更新失败:" + e.getMessage(), null));
 			return false;
 		}
 		return true;
