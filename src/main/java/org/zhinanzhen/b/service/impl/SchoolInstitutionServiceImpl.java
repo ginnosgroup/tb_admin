@@ -282,8 +282,8 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
                     schoolSetting2(co, schoolSettingNewDO, list.size());
                 if (schoolSettingNewDTO.getType() == 4)
                     schoolSetting4(co, schoolSettingNewDO, list.size());
-                if (schoolSettingNewDTO.getType() == 7)
-                    schoolSetting7(co, schoolSettingNewDO);
+                if (isFixedPriceSetting(schoolSettingNewDTO.getType()))
+                    schoolSettingFixedPrice(co, schoolSettingNewDO);
             }
             // 发送通知信息
 			if (StringUtil.isEmpty(schoolSettingNewDTO.getCourseLevel()))
@@ -355,8 +355,8 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
                     schoolSetting2(co, _schoolSettingNewDO, list.size());
                 if (_schoolSettingNewDO.getType() == 4)
                     schoolSetting4(co, _schoolSettingNewDO, list.size());
-                if (_schoolSettingNewDO.getType() == 7)
-                    schoolSetting7(co, _schoolSettingNewDO);
+                if (isFixedPriceSetting(_schoolSettingNewDO.getType()))
+                    schoolSettingFixedPrice(co, _schoolSettingNewDO);
             }
             return 1;
         }
@@ -451,16 +451,8 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
             schoolSetting4(co, schoolSettingNewDO, list.size(), persistCommissionOrder);
         }
 
-        else if (type == 5){
-            //schoolSetting5(schoolSettingDo, startDate, endDate, parameters);
-        }
-        else if (type == 6){
-            //schoolSetting6(schoolSettingDo, startDate, endDate, parameters);
-        }
-        else if (type == 7){
-            //schoolSetting7(providerId, courseLevel, courseId,level, startDate, endDate , parameters ,
-             //       schoolSettingNewDO.getRegisterFee().doubleValue(),schoolSettingNewDO.getBookFee().doubleValue());
-            schoolSetting7(co, schoolSettingNewDO, persistCommissionOrder);
+        else if (isFixedPriceSetting(type)) {
+            schoolSettingFixedPrice(co, schoolSettingNewDO, persistCommissionOrder);
         }
         commissionOrderListDto.setExpectAmount(co.getExpectAmount());
         return 1;
@@ -903,54 +895,46 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
 //						co.getId() + "学校设置计算=学校设置金额[" + subjectSettingDo.getPrice() + "]=" + co.getCommission());
             SchoolSettingNewDO schoolSettingNewDO = returnSetting(co.getCourseId(), co.getGmtCreate());
             if (schoolSettingNewDO == null || schoolSettingNewDO.getLevel() == level) {
-                if (parameters != null) {
-                    co.setCommission(co.getAmount() - Double.parseDouble(parameters.trim()));
-                    System.out.println(co.getId() + "学校设置计算=本次收款金额[" + co.getAmount() + "]-学校设置金额[" + Double.parseDouble(parameters.trim()) + "]="
-                            + co.getCommission());
-                } else {
-                    co.setCommission(co.getAmount()); // 正常情况下是不会执行到这里的
-                    System.out.println(co.getId() + "学校设置计算=本次收款金额[" + co.getAmount() + "]=" + co.getCommission());
-                }
-                updateGST(co, registerFee, bookFee);
+                calculateFixedPriceCommission(co, parameters);
+                updateGST(co, registerFee, bookFee, 0.00, true);
                 commissionOrderDao.updateCommissionOrder(co);
             }
         });
     }
 
-    private void schoolSetting7(CommissionOrderListDO co, SchoolSettingNewDO schoolSettingNewDO ) {
-        schoolSetting7(co, schoolSettingNewDO, true);
+    private static boolean isFixedPriceSetting(int type) {
+        return type == 5 || type == 6 || type == 7;
     }
 
-    private void schoolSetting7(CommissionOrderListDO co, SchoolSettingNewDO schoolSettingNewDO,
-                                boolean persistCommissionOrder) {
+    private void schoolSettingFixedPrice(CommissionOrderListDO co, SchoolSettingNewDO schoolSettingNewDO) {
+        schoolSettingFixedPrice(co, schoolSettingNewDO, true);
+    }
 
-        //List<CommissionOrderListDO> list = commissionOrderDao.listCommissionOrderByCourse(providerId, courseLevel , courseId,startDate, endDate);
-        //list.forEach(co -> {
-//			SubjectSettingDO subjectSettingDo = subjectSettingDao.get(schoolSetting.getId(),
-//					schoolSetting.getSchoolName());
-//			if (subjectSettingDo != null) {
-//				co.setCommission(subjectSettingDo.getPrice());
-//				System.out.println(
-//						co.getId() + "学校设置计算=学校设置金额[" + subjectSettingDo.getPrice() + "]=" + co.getCommission());
-            //SchoolSettingNewDO schoolSettingNewDO = returnSetting(co.getCourseId(), co.getGmtCreate());
-            if (schoolSettingNewDO != null) {
-                String parameters = schoolSettingNewDO.getParameters();
-                if (parameters != null) {
-                    co.setCommission(co.getAmount() - Double.parseDouble(parameters.trim()));
-                    System.out.println(co.getId() + "学校设置计算=本次收款金额[" + co.getAmount() + "]-学校设置金额[" + Double.parseDouble(parameters.trim()) + "]="
-                            + co.getCommission());
-                } else {
-                    co.setCommission(co.getAmount()); // 正常情况下是不会执行到这里的
-                    System.out.println(co.getId() + "学校设置计算=本次收款金额[" + co.getAmount() + "]=" + co.getCommission());
-                }
-                updateGST(co,
-						schoolSettingNewDO.getRegisterFee() != null ? schoolSettingNewDO.getRegisterFee().doubleValue()
-								: 0.00,
-						schoolSettingNewDO.getBookFee() != null ? schoolSettingNewDO.getBookFee().doubleValue() : 0.00);
-                if (persistCommissionOrder)
-                    commissionOrderDao.updateCommissionOrder(co);
-            }
-        //});
+    private void schoolSettingFixedPrice(CommissionOrderListDO co, SchoolSettingNewDO schoolSettingNewDO,
+                                        boolean persistCommissionOrder) {
+        if (schoolSettingNewDO == null)
+            return;
+        calculateFixedPriceCommission(co, schoolSettingNewDO.getParameters());
+        updateGST(co,
+                schoolSettingNewDO.getRegisterFee() != null ? schoolSettingNewDO.getRegisterFee().doubleValue() : 0.00,
+                schoolSettingNewDO.getBookFee() != null ? schoolSettingNewDO.getBookFee().doubleValue() : 0.00,
+                0.00, true);
+        if (persistCommissionOrder)
+            commissionOrderDao.updateCommissionOrder(co);
+    }
+
+    private void calculateFixedPriceCommission(CommissionOrderListDO co, String parameters) {
+        if (parameters != null) {
+            // 历史记录可能未设置总期数，沿用其他分期规则按一期兜底。
+            int installment = co.getInstallment() > 0 ? co.getInstallment() : 1;
+            double fixedPrice = Double.parseDouble(parameters.trim());
+            co.setCommission(co.getAmount() - fixedPrice / installment);
+            System.out.println(co.getId() + "学校设置计算=本次收款金额[" + co.getAmount()
+                    + "]-学校设置金额[" + fixedPrice + "]/分期期数[" + installment + "]=" + co.getCommission());
+        } else {
+            co.setCommission(co.getAmount());
+            System.out.println(co.getId() + "学校设置计算=本次收款金额[" + co.getAmount() + "]=" + co.getCommission());
+        }
     }
 
     private void updateGST(CommissionOrderListDO co , double registerFee, double bookFee) {
@@ -958,25 +942,34 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
     }
 
     private void updateGST(CommissionOrderListDO co, double registerFee, double bookFee, double settingAmount) {
+        updateGST(co, registerFee, bookFee, settingAmount, false);
+    }
+
+    private void updateGST(CommissionOrderListDO co, double registerFee, double bookFee, double settingAmount,
+                           boolean fixedPrice) {
         SubagencyDO subagencyDo = subagencyDao.getSubagencyById(co.getSubagencyId());
         String settingAmountLog = settingAmount != 0 ? "+分期设置金额[" + settingAmount + "]" : "";
+        double commissionMultiplier = fixedPrice ? 1.0 : 1.1;
+        String commissionMultiplierLog = fixedPrice ? "" : "*1.1";
         // setExpectAmount 预收业绩
         if (subagencyDo != null) {
             if ("AU".equals(subagencyDo.getCountry())) {
                 if (co.getInstallmentNum() != 1) {
                     registerFee = 0;
                 }
-                co.setExpectAmount(co.getCommission() * subagencyDo.getCommissionRate() * 1.1 + settingAmount + registerFee + bookFee);//预收业绩
+                co.setExpectAmount(co.getCommission() * subagencyDo.getCommissionRate() * commissionMultiplier
+                        + settingAmount + registerFee + bookFee);//预收业绩
                 System.out.println(co.getId() + "(澳洲)预收业绩=学校设置计算金额[" + co.getCommission() + "]*subagencyRate["
-                        + subagencyDo.getCommissionRate() + "]*1.1" + settingAmountLog + "=" + co.getExpectAmount());
+                        + subagencyDo.getCommissionRate() + "]" + commissionMultiplierLog + settingAmountLog + "=" + co.getExpectAmount());
             } else {
                 co.setExpectAmount(co.getCommission() * subagencyDo.getCommissionRate() + settingAmount);
                 System.out.println(co.getId() + "(非澳洲)预收业绩=学校设置计算金额[" + co.getCommission() + "]*subagencyRate["
                         + subagencyDo.getCommissionRate() + "]" + settingAmountLog + "=" + co.getExpectAmount());
             }
         } else {
-            co.setExpectAmount(co.getCommission() * 1.1 + settingAmount);
-            System.out.println(co.getId() + "预收业绩=学校设置计算金额[" + co.getCommission() + "]*1.1" + settingAmountLog + "=" + co.getExpectAmount());
+            co.setExpectAmount(co.getCommission() * commissionMultiplier + settingAmount);
+            System.out.println(co.getId() + "预收业绩=学校设置计算金额[" + co.getCommission() + "]"
+                    + commissionMultiplierLog + settingAmountLog + "=" + co.getExpectAmount());
         }
         double expectAmount = co.getSureExpectAmount() > 0 ? co.getSureExpectAmount() : co.getExpectAmount();
         System.out.println(co.getId() + "确认预收业绩=" + co.getSureExpectAmount());
