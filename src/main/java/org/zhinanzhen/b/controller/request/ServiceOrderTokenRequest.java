@@ -77,6 +77,7 @@ public class ServiceOrderTokenRequest {
     public static class Update extends Parameters {
         private Integer id;
         private String type;
+        private String state;
         private Integer peopleNumber;
         private String peopleType;
         private String peopleRemarks;

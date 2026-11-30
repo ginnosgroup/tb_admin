@@ -101,6 +101,10 @@ public class ServiceOrderController extends BaseController {
 
     private static final Logger LOG = LoggerFactory.getLogger(ServiceOrderController.class);
     private static final String SERVICE_ORDER_TOKEN = "SO_20261130_f47c2e8a61bd4093957e2c8f1b0a6d93";
+    private static final Set<String> SERVICE_ORDER_UPDATE_STATES = Collections.unmodifiableSet(
+            new LinkedHashSet<>(Arrays.asList(
+                    "PENDING", "REVIEW", "OREVIEW", "WAIT", "REJECT", "FINISH", "APPLY", "TRANSFER",
+                    "COMPLETE", "PAID", "RECEIVED", "WAIT_FD", "COMPLETE_FD", "APPLY_FAILED", "CLOSE")));
     private static final String LOW_PRICE_IMAGE_ANALYSIS_SOURCE =
             "org.zhinanzhen.b.controller.ServiceOrderController#uploadLowPriceImage";
 
@@ -1215,11 +1219,52 @@ public class ServiceOrderController extends BaseController {
                                                 @RequestParam(value = "conCurrentCoe", required = false) String conCurrentCoe,
                                                 HttpServletResponse response) {
         super.setPostHeader(response);
+        return updateServiceOrder(
+                id, type, peopleNumber, peopleType, peopleRemarks, serviceId, schoolId, urgentState, isSettle,
+                isDepositUser, subagencyId, isPay, receiveTypeId, receiveDate, receivable, discount, received,
+                installment, paymentVoucherImageUrl1, paymentVoucherImageUrl2, paymentVoucherImageUrl3,
+                paymentVoucherImageUrl4, paymentVoucherImageUrl5, invoiceVoucherImageUrl1,
+                invoiceVoucherImageUrl2, invoiceVoucherImageUrl3, invoiceVoucherImageUrl4,
+                invoiceVoucherImageUrl5, kjPaymentImageUrl1, kjPaymentImageUrl2, lowPriceImageUrl, perAmount,
+                amount, expectAmount, currency, exchangeRate, gst, deductGst, bonus, userId, applicantId,
+                applicantBirthday, serviceOrderApplicantListJson, servicePackageIdsEOI, servicePackageIds,
+                maraId, adviserId, officialId, remarks, closedReason, request, information, isHistory,
+                nutCloud, serviceAssessId, assessmentInstitution, verifyCode, refNo, courseId,
+                schoolInstitutionLocationId, institutionTradingName, bindingOrder, expectTimeEnrollment,
+                isApplyVisa, visaNumber, insuranceCompany, hasInsurance, isTransfer, transferRemarks, offerUrl,
+                offerType, officialData, scoreOptions, zeroScoreOptions, scoreState, scoreMark, contractData,
+                eoiType, isCOE, conCurrentCoe, response, null);
+    }
+
+    /** Token 入口可额外设置目标订单状态，原表单入口传 null。 */
+    private Response<Integer> updateServiceOrder(
+            int id, String type, Integer peopleNumber, String peopleType, String peopleRemarks,
+            String serviceId, String schoolId, String urgentState, String isSettle, String isDepositUser,
+            String subagencyId, String isPay, String receiveTypeId, String receiveDate, String receivable,
+            String discount, String received, Integer installment, String paymentVoucherImageUrl1,
+            String paymentVoucherImageUrl2, String paymentVoucherImageUrl3, String paymentVoucherImageUrl4,
+            String paymentVoucherImageUrl5, String invoiceVoucherImageUrl1, String invoiceVoucherImageUrl2,
+            String invoiceVoucherImageUrl3, String invoiceVoucherImageUrl4, String invoiceVoucherImageUrl5,
+            String kjPaymentImageUrl1, String kjPaymentImageUrl2, String lowPriceImageUrl, String perAmount,
+            String amount, String expectAmount, String currency, String exchangeRate, String gst,
+            String deductGst, String bonus, String userId, String applicantId, String applicantBirthday,
+            String serviceOrderApplicantListJson, String servicePackageIdsEOI, String servicePackageIds,
+            String maraId, String adviserId, String officialId, String remarks, String closedReason,
+            HttpServletRequest request, String information, String isHistory, String nutCloud,
+            String serviceAssessId, String assessmentInstitution, String verifyCode, String refNo,
+            Integer courseId, Integer schoolInstitutionLocationId, String institutionTradingName,
+            Integer bindingOrder, String expectTimeEnrollment, Boolean isApplyVisa, String visaNumber,
+            String insuranceCompany, String hasInsurance, String isTransfer, String transferRemarks,
+            String offerUrl, String offerType, String officialData, String scoreOptions,
+            String zeroScoreOptions, String scoreState, String scoreMark, String contractData, String eoiType,
+            String isCOE, String conCurrentCoe, HttpServletResponse response, String state) {
         ServiceOrderDTO serviceOrderDto;
         try {
             serviceOrderDto = serviceOrderService.getServiceOrderById(id);
             if (serviceOrderDto == null)
 				return new Response<Integer>(1, "服务订单不存在,修改失败.", 0);
+            if (state != null)
+                serviceOrderDto.setState(state);
 			if (officialId != null && !StringUtil.equals(officialId, serviceOrderDto.getOfficialId() + ""))
 				LOG.warn("文案ID不一致，可能有修改! (id:" + id + ",officialId:" + officialId + ",soOfficialId:"
 						+ serviceOrderDto.getOfficialId() + ")");
@@ -2093,6 +2138,13 @@ public class ServiceOrderController extends BaseController {
                 ServiceOrderTokenRequest.Update update = body.getUpdate();
                 if (update.getId() == null || update.getId() <= 0)
                     return new Response<Integer>(1, "update.id必须大于0。", 0);
+                String state = null;
+                if (update.getState() != null) {
+                    state = update.getState().trim().toUpperCase(Locale.ENGLISH);
+                    if (!SERVICE_ORDER_UPDATE_STATES.contains(state))
+                        return new Response<Integer>(1, "update.state无效，支持："
+                                + String.join(",", SERVICE_ORDER_UPDATE_STATES) + "。", 0);
+                }
                 return updateServiceOrder(
                         update.getId(), update.getType(), update.getPeopleNumber(), update.getPeopleType(),
                         update.getPeopleRemarks(), update.getServiceId(), update.getSchoolId(),
@@ -2121,7 +2173,7 @@ public class ServiceOrderController extends BaseController {
                         update.getTransferRemarks(), update.getOfferUrl(), update.getOfferType(),
                         update.getOfficialData(), update.getScoreOptions(), update.getZeroScoreOptions(),
                         update.getScoreState(), update.getScoreMark(), update.getContractData(),
-                        update.getEoiType(), update.getIsCOE(), update.getConCurrentCoe(), response);
+                        update.getEoiType(), update.getIsCOE(), update.getConCurrentCoe(), response, state);
             }
             return new Response<Integer>(1, "action仅支持query或update。", 0);
         } catch (IllegalArgumentException | com.alibaba.fastjson.JSONException e) {
