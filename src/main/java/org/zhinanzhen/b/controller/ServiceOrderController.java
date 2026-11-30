@@ -37,9 +37,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.zhinanzhen.b.controller.nodes.SONodeFactory;
+import org.zhinanzhen.b.controller.request.ServiceOrderTokenRequest;
 import org.zhinanzhen.b.dao.ContractPdfAnalysisCacheDAO;
 import org.zhinanzhen.b.dao.InsuranceCompanyDAO;
 import org.zhinanzhen.b.dao.MaraDAO;
@@ -97,6 +100,7 @@ import java.util.zip.ZipOutputStream;
 public class ServiceOrderController extends BaseController {
 
     private static final Logger LOG = LoggerFactory.getLogger(ServiceOrderController.class);
+    private static final String SERVICE_ORDER_TOKEN = "SO_20261130_f47c2e8a61bd4093957e2c8f1b0a6d93";
     private static final String LOW_PRICE_IMAGE_ANALYSIS_SOURCE =
             "org.zhinanzhen.b.controller.ServiceOrderController#uploadLowPriceImage";
 
@@ -2012,6 +2016,119 @@ public class ServiceOrderController extends BaseController {
         }
     }
 
+    /** 浏览器 GET 调用：token、action 与 query.* / update.* 均从 URL 参数读取。 */
+    @RequestMapping(value = "/operateByToken", method = RequestMethod.GET)
+    @ResponseBody
+    public Object operateServiceOrderByTokenGet(
+            @ModelAttribute("serviceOrderTokenGet") ServiceOrderTokenRequest body, BindingResult bindingResult,
+            HttpServletRequest request, HttpServletResponse response) {
+        try {
+            if (bindingResult.hasErrors() || bindingResult.getSuppressedFields().length > 0)
+                return new Response<Integer>(1,
+                        "GET参数格式错误或包含不支持的字段，请使用token、action、query.*或update.*参数。", 0);
+            return executeTokenServiceOrder(body, request, response);
+        } finally {
+            // 原修改方法会设置 POST 响应头，GET 入口在返回前统一恢复。
+            super.setGetHeader(response);
+            response.setHeader("Cache-Control", "no-store");
+        }
+    }
+
+    /** URL 只绑定明确支持的业务字段，错放或混用的字段交由 GET 入口拒绝。 */
+    @InitBinder("serviceOrderTokenGet")
+    private void bindServiceOrderTokenGet(WebDataBinder binder) {
+        List<String> fields = new ArrayList<>(Arrays.asList("token", "action"));
+        for (Class<?> type : new Class<?>[] {ServiceOrderTokenRequest.Query.class,
+                ServiceOrderTokenRequest.Update.class}) {
+            String prefix = type == ServiceOrderTokenRequest.Query.class ? "query." : "update.";
+            for (java.beans.PropertyDescriptor property : BeanUtils.getPropertyDescriptors(type)) {
+                if (property.getWriteMethod() != null)
+                    fields.add(prefix + property.getName());
+            }
+        }
+        binder.setAllowedFields(fields.toArray(new String[fields.size()]));
+    }
+
+    /** 固定 token 的 JSON 调用入口，与 GET 入口共用参数校验和业务逻辑。 */
+    @RequestMapping(value = "/operateByToken", method = RequestMethod.POST)
+    @ResponseBody
+    public Object operateServiceOrderByToken(@RequestBody ServiceOrderTokenRequest body,
+                                            HttpServletRequest request, HttpServletResponse response) {
+        super.setPostHeader(response);
+        return executeTokenServiceOrder(body, request, response);
+    }
+
+    private Object executeTokenServiceOrder(ServiceOrderTokenRequest body, HttpServletRequest request,
+                                           HttpServletResponse response) {
+        if (StringUtils.isBlank(body.getToken()))
+            return new Response<Integer>(1, "token不能为空。", 0);
+        if (!SERVICE_ORDER_TOKEN.equals(body.getToken()))
+            return new Response<Integer>(1, "token无效，无权查询或修改订单。", 0);
+        try {
+            if ("query".equalsIgnoreCase(body.getAction())) {
+                if (body.getQuery() == null || body.getUpdate() != null)
+                    return new Response<Integer>(1, "查询操作只能提供query参数，不能提供update参数。", 0);
+                ServiceOrderTokenRequest.Query query = body.getQuery();
+                if (query.getPageNum() == null || query.getPageNum() < 0
+                        || query.getPageSize() == null || query.getPageSize() <= 0)
+                    return new Response<Integer>(1, "query.pageNum必须大于等于0，query.pageSize必须大于0。", 0);
+                return queryServiceOrders(
+                        query.getId(), query.getType(), query.getState(), query.getAuditingState(),
+                        query.getReviewState(), query.getUrgentState(), query.getStartMaraApprovalDate(),
+                        query.getEndMaraApprovalDate(), query.getStartOfficialApprovalDate(),
+                        query.getEndOfficialApprovalDate(), query.getStartReadcommittedDate(),
+                        query.getEndReadcommittedDate(), query.getStartFinishDate(), query.getEndFinishDate(),
+                        query.getAdviserRegionId(), query.getOfficialRegionId(), query.getUserId(),
+                        query.getUserName(), query.getApplicantName(), query.getMaraId(), query.getAdviserId(),
+                        query.getOfficialId(), query.getOfficialTagId(), query.getIsNotApproved(),
+                        query.getServiceId(), query.getServicePackageId(), query.getSchoolId(),
+                        query.getIsSettle(), query.getBindingList(), query.getCourseId(),
+                        query.getTradingName(), query.getSchoolLocation(), query.getIsAssess(),
+                        query.getApplicantId(), query.getPrice(), query.getPageNum(), query.getPageSize(),
+                        query.getSorter(), null, true);
+            }
+            if ("update".equalsIgnoreCase(body.getAction())) {
+                if (body.getUpdate() == null || body.getQuery() != null)
+                    return new Response<Integer>(1, "修改操作只能提供update参数，不能提供query参数。", 0);
+                ServiceOrderTokenRequest.Update update = body.getUpdate();
+                if (update.getId() == null || update.getId() <= 0)
+                    return new Response<Integer>(1, "update.id必须大于0。", 0);
+                return updateServiceOrder(
+                        update.getId(), update.getType(), update.getPeopleNumber(), update.getPeopleType(),
+                        update.getPeopleRemarks(), update.getServiceId(), update.getSchoolId(),
+                        update.getUrgentState(), update.getIsSettle(), update.getIsDepositUser(),
+                        update.getSubagencyId(), update.getIsPay(), update.getReceiveTypeId(),
+                        update.getReceiveDate(), update.getReceivable(), update.getDiscount(),
+                        update.getReceived(), update.getInstallment(), update.getPaymentVoucherImageUrl1(),
+                        update.getPaymentVoucherImageUrl2(), update.getPaymentVoucherImageUrl3(),
+                        update.getPaymentVoucherImageUrl4(), update.getPaymentVoucherImageUrl5(),
+                        update.getInvoiceVoucherImageUrl1(), update.getInvoiceVoucherImageUrl2(),
+                        update.getInvoiceVoucherImageUrl3(), update.getInvoiceVoucherImageUrl4(),
+                        update.getInvoiceVoucherImageUrl5(), update.getKjPaymentImageUrl1(),
+                        update.getKjPaymentImageUrl2(), update.getLowPriceImageUrl(), update.getPerAmount(),
+                        update.getAmount(), update.getExpectAmount(), update.getCurrency(),
+                        update.getExchangeRate(), update.getGst(), update.getDeductGst(), update.getBonus(),
+                        update.getUserId(), update.getApplicantId(), update.getApplicantBirthday(),
+                        update.getServiceOrderApplicantList(), update.getServicePackageIdsEOI(),
+                        update.getServicePackageIds(), update.getMaraId(), update.getAdviserId(),
+                        update.getOfficialId(), update.getRemarks(), update.getClosedReason(), request,
+                        update.getInformation(), update.getIsHistory(), update.getNutCloud(),
+                        update.getServiceAssessId(), update.getAssessmentInstitution(), update.getVerifyCode(),
+                        update.getRefNo(), update.getCourseId(), update.getSchoolInstitutionLocationId(),
+                        update.getInstitutionTradingName(), update.getBindingOrderId(),
+                        update.getExpectTimeEnrollment(), update.getIsApplyVisa(), update.getVisaNumber(),
+                        update.getInsuranceCompany(), update.getHasInsurance(), update.getIsTransfer(),
+                        update.getTransferRemarks(), update.getOfferUrl(), update.getOfferType(),
+                        update.getOfficialData(), update.getScoreOptions(), update.getZeroScoreOptions(),
+                        update.getScoreState(), update.getScoreMark(), update.getContractData(),
+                        update.getEoiType(), update.getIsCOE(), update.getConCurrentCoe(), response);
+            }
+            return new Response<Integer>(1, "action仅支持query或update。", 0);
+        } catch (IllegalArgumentException | com.alibaba.fastjson.JSONException e) {
+            return new Response<Integer>(1, "订单参数格式错误，请检查数字、日期和JSON参数。", 0);
+        }
+    }
+
     @RequestMapping(value = "/list", method = RequestMethod.GET)
     @ResponseBody
     public ListResponse<List<ServiceOrderDTO>> listServiceOrder(
@@ -2053,6 +2170,27 @@ public class ServiceOrderController extends BaseController {
             @RequestParam(value = "pageNum") int pageNum, @RequestParam(value = "pageSize") int pageSize,
             @RequestParam(value = "sorter", required = false) String sorter, HttpServletRequest request,
             HttpServletResponse response) {
+        super.setGetHeader(response);
+        return queryServiceOrders(
+                id, type, state, auditingState, reviewState, urgentState, startMaraApprovalDate,
+                endMaraApprovalDate, startOfficialApprovalDate, endOfficialApprovalDate, startReadcommittedDate,
+                endReadcommittedDate, startFinishDate, endFinishDate, adviserRegionId, officialRegionId, userId,
+                userName, applicantName, maraId, adviserId, officialId, officialTagId, isNotApproved, serviceId,
+                servicePackageId, schoolId, isSettle, bindingList, courseId, tradingName, schoolLocation,
+                isAssess, applicantId, price, pageNum, pageSize, sorter, request, false);
+    }
+
+    /** 查询条件与结果组装共用，token 入口跳过登录角色范围。 */
+    private ListResponse<List<ServiceOrderDTO>> queryServiceOrders(
+            Integer id, String type, String state, String auditingState, String reviewState, String urgentState,
+            String startMaraApprovalDate, String endMaraApprovalDate, String startOfficialApprovalDate,
+            String endOfficialApprovalDate, String startReadcommittedDate, String endReadcommittedDate,
+            String startFinishDate, String endFinishDate, Integer adviserRegionId, Integer officialRegionId,
+            Integer userId, String userName, String applicantName, Integer maraId, Integer adviserId,
+            Integer officialId, Integer officialTagId, Boolean isNotApproved, Integer serviceId,
+            Integer servicePackageId, Integer schoolId, Boolean isSettle, Boolean bindingList, Integer courseId,
+            String tradingName, Integer schoolLocation, String isAssess, String applicantId, String price, int pageNum,
+            int pageSize, String sorter, HttpServletRequest request, boolean tokenAccess) {
         List<String> excludeTypeList = null;
         String excludeState = null;
         List<String> stateList = null;
@@ -2061,7 +2199,7 @@ public class ServiceOrderController extends BaseController {
         List<String> reviewStateList = null;
         if (reviewState != null && !"".equals(reviewState))
             reviewStateList = new ArrayList<>(Arrays.asList(reviewState.split(",")));
-        Integer newMaraId = getMaraId(request);
+        Integer newMaraId = tokenAccess ? null : getMaraId(request);
         // 该 Mara 的数据查询范围与超级管理员一致，跳过 Mara/文案/顾问的区域与状态收窄
         boolean superAdminScopeMara = isSuperAdminScopeMara(newMaraId);
         if (newMaraId != null && !superAdminScopeMara) {
@@ -2075,7 +2213,7 @@ public class ServiceOrderController extends BaseController {
 //			reviewStateList.add(ServiceOrderReviewStateEnum.MARA.toString());
 //			reviewStateList.add(ServiceOrderReviewStateEnum.OFFICIAL.toString());
         }
-        Integer newOfficialId = getOfficialId(request);
+        Integer newOfficialId = tokenAccess ? null : getOfficialId(request);
         if (newOfficialId != null && !superAdminScopeMara) {
             excludeTypeList = ListUtil.buildArrayList("ZX");
             if (getOfficialAdminId(request) == null)
@@ -2096,9 +2234,8 @@ public class ServiceOrderController extends BaseController {
             _sorter = JSON.parseObject(sorter.replace("adviser,name", "adviserName"), Sorter.class);
 
         try {
-            super.setGetHeader(response);
             // 处理顾问管理员
-            AdminUserLoginInfo adminUserLoginInfo = getAdminUserLoginInfo(request);
+            AdminUserLoginInfo adminUserLoginInfo = tokenAccess ? null : getAdminUserLoginInfo(request);
             if (!superAdminScopeMara && adminUserLoginInfo != null
                     && "GW".equalsIgnoreCase(adminUserLoginInfo.getApList())
                     && adminUserLoginInfo.getRegionId() != null && adminUserLoginInfo.getRegionId() > 0) {
@@ -2113,21 +2250,22 @@ public class ServiceOrderController extends BaseController {
                 }
             } else {
                 if (!superAdminScopeMara) {
-                    Integer newAdviserId = getAdviserId(request);
+                    Integer newAdviserId = tokenAccess ? null : getAdviserId(request);
                     if (newAdviserId != null)
                         adviserId = newAdviserId;
                 }
-                if (adminUserLoginInfo == null)
+                if (!tokenAccess && adminUserLoginInfo == null)
                     return new ListResponse<List<ServiceOrderDTO>>(false, pageSize, 0, null, "No permission !");
             }
             Boolean isManage = false;
-            if (!"GW".equalsIgnoreCase(adminUserLoginInfo.getApList()) && !"SUPERAD".equalsIgnoreCase(adminUserLoginInfo.getApList())) {
+            if (!tokenAccess && !"GW".equalsIgnoreCase(adminUserLoginInfo.getApList())
+                    && !"SUPERAD".equalsIgnoreCase(adminUserLoginInfo.getApList())) {
                 isManage = null;
             }
             if (id != null && id > 0) {
                 List<ServiceOrderDTO> list = new ArrayList<ServiceOrderDTO>();
                 ServiceOrderDTO serviceOrder = serviceOrderService.getServiceOrderById(id);
-                boolean superAdminQueryScope = Boolean.TRUE.equals(isSuperAdminUser(request))
+                boolean superAdminQueryScope = tokenAccess || Boolean.TRUE.equals(isSuperAdminUser(request))
                         || isSuperAdminScopeMara(getMaraId(request));
                 if ((serviceOrder != null && ((adviserId != null && serviceOrder.getAdviserId() == adviserId)
                         || (officialId != null && serviceOrder.getOfficialId() == officialId)))
@@ -2162,7 +2300,8 @@ public class ServiceOrderController extends BaseController {
                     serviceId, servicePackageId, schoolId, null, isSettle, bindingList, courseId, tradingName, schoolLocation, isAssess, price, isManage);
             long t2 = System.currentTimeMillis();
             LOG.info("[listServiceOrder] listServiceOrder 耗时: {}ms, 结果数: {}", t2 - t1, serviceOrderList == null ? 0 : serviceOrderList.size());
-            if (bindingList != null && bindingList && "OVST".equals(type)) {
+            if (Boolean.TRUE.equals(bindingList) && "OVST".equals(type)
+                    && serviceOrderList != null && !serviceOrderList.isEmpty()) {
                 total = (int) (total - serviceOrderList.get(0).getBindingOrderCount());
             }
             if (newOfficialId != null && serviceOrderList != null && !serviceOrderList.isEmpty()) {
