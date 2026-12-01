@@ -30,6 +30,7 @@ import org.zhinanzhen.tb.service.pojo.RegionDTO;
 import org.zhinanzhen.tb.service.pojo.TagDTO;
 import org.zhinanzhen.tb.service.pojo.UserAdviserDTO;
 import org.zhinanzhen.tb.service.pojo.UserDTO;
+import org.zhinanzhen.tb.utils.ServiceOrderTokenAuth;
 
 import com.ikasoa.core.utils.ListUtil;
 import com.ikasoa.core.utils.ObjectUtil;
@@ -269,10 +270,12 @@ public class UserController extends BaseController {
 				authTypeEnum = UserAuthTypeEnum.get(authType);
 			}
 			// 处理顾问管理员
-			AdminUserLoginInfo adminUserLoginInfo = getAdminUserLoginInfo(request);
-			if (ObjectUtil.isNull(adminUserLoginInfo))
+			boolean tokenAccess = ServiceOrderTokenAuth.authorizeOptional(request.getParameter("token"));
+			Integer reminderAdviserId = tokenAccess ? null : getAdviserId(request);
+			AdminUserLoginInfo adminUserLoginInfo = tokenAccess ? null : getAdminUserLoginInfo(request);
+			if (!tokenAccess && ObjectUtil.isNull(adminUserLoginInfo))
 				return new ListResponse<List<UserDTO>>(false, pageSize, 0, null, "No permission !");
-			if ("GW".equalsIgnoreCase(adminUserLoginInfo.getApList()) && adminUserLoginInfo.getRegionId() != null
+			if (!tokenAccess && "GW".equalsIgnoreCase(adminUserLoginInfo.getApList()) && adminUserLoginInfo.getRegionId() != null
 					&& adminUserLoginInfo.getRegionId() > 0) {
 				if (regionIdList == null) {
 					List<RegionDTO> regionList = regionService.listRegion(adminUserLoginInfo.getRegionId());
@@ -280,7 +283,7 @@ public class UserController extends BaseController {
 					for (RegionDTO region : regionList)
 						regionIdList.add(region.getId());
 				}
-			} else {
+			} else if (!tokenAccess) {
 				Integer newAdviserId = getAdviserId(request);
 				if (newAdviserId != null)
 					adviserId = newAdviserId + "";
@@ -292,7 +295,7 @@ public class UserController extends BaseController {
 				List<UserDTO> list = new ArrayList<>();
 				UserDTO userDTO = userService.getUser(id, StringUtil.toInt(adviserId));
 				userDTO.setMailRemindDTOS(
-						mailRemindService.list(getAdviserId(request), null, null, null, null, null, id, false, false));
+							mailRemindService.list(reminderAdviserId, null, null, null, null, null, id, false, false));
 				list.add(userDTO);
 				return new ListResponse<List<UserDTO>>(true, pageSize, 1, list, "");
 			}
@@ -304,7 +307,7 @@ public class UserController extends BaseController {
 					orderByField, Boolean.parseBoolean(StringUtil.isEmpty(isDesc) ? "false" : isDesc), pageNum,
 					pageSize);
 			for (UserDTO user : list) {
-				List<MailRemindDTO> mailRemindDTOS = mailRemindService.list(getAdviserId(request),null,null,null,null,null,user.getId(),false,true);
+				List<MailRemindDTO> mailRemindDTOS = mailRemindService.list(reminderAdviserId,null,null,null,null,null,user.getId(),false,true);
 				user.setMailRemindDTOS(mailRemindDTOS);
 			}
 			return new ListResponse<List<UserDTO>>(true, pageSize, total, list, "");
@@ -319,8 +322,9 @@ public class UserController extends BaseController {
 	public Response<UserDTO> getUser(@RequestParam(value = "id") int id, HttpServletRequest request,
 			HttpServletResponse response) {
 		super.setGetHeader(response);
-		Integer adviserId = getAdviserId(request);
-		if (ObjectUtil.isNull(adviserId) && !isAdminUser(request) && !isSuperAdminUser(request))
+		boolean tokenAccess = ServiceOrderTokenAuth.authorizeOptional(request.getParameter("token"));
+		Integer adviserId = tokenAccess ? 0 : getAdviserId(request);
+		if (!tokenAccess && ObjectUtil.isNull(adviserId) && !isAdminUser(request) && !isSuperAdminUser(request))
 			return new Response<UserDTO>(1, "No permission !", null);
 		UserDTO user = userService.getUser(id, adviserId);
 		return new Response<UserDTO>(0, user);
@@ -334,8 +338,9 @@ public class UserController extends BaseController {
 		if (phone == null) {
 			return new Response<UserDTO>(1, "参数错误.");
 		}
-		Integer adviserId = getAdviserId(request);
-		if (ObjectUtil.isNull(adviserId) && !isAdminUser(request) && !isSuperAdminUser(request))
+		boolean tokenAccess = ServiceOrderTokenAuth.authorizeOptional(request.getParameter("token"));
+		Integer adviserId = tokenAccess ? null : getAdviserId(request);
+		if (!tokenAccess && ObjectUtil.isNull(adviserId) && !isAdminUser(request) && !isSuperAdminUser(request))
 			return new Response<UserDTO>(1, "No permission !", null);
 		super.setGetHeader(response);
 		List<UserDTO> list = userService.listUser(null, null, null, phone, areaCode, null, null, 0, null, null, 0, 1);

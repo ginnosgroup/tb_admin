@@ -1005,7 +1005,7 @@ public class WebLogAspect extends BaseController{
                 if (!StringUtils.isEmpty(requestParam.value())) {
                     key = requestParam.value();
                 }
-                if (args[i] == null) {
+                if (args[i] == null || "token".equalsIgnoreCase(key)) {
                     continue;
                 }
                 map.put(key, args[i]);

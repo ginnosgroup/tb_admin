@@ -20,6 +20,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.zhinanzhen.b.service.ApplicantService;
 import org.zhinanzhen.b.service.pojo.ApplicantDTO;
 import org.zhinanzhen.tb.controller.BaseController;
+import org.zhinanzhen.tb.utils.ServiceOrderTokenAuth;
 import org.zhinanzhen.tb.controller.ListResponse;
 import org.zhinanzhen.tb.controller.Response;
 import org.zhinanzhen.tb.service.ServiceException;
@@ -59,7 +60,10 @@ public class ApplicantController extends BaseController {
 			HttpServletResponse response) {
 		try {
 			super.setPostHeader(response);
-			Integer newAdviserId = getAdviserId(request);
+			boolean tokenAccess = ServiceOrderTokenAuth.authorizeOptional(request.getParameter("token"));
+			Integer newAdviserId = tokenAccess ? null : getAdviserId(request);
+			if (tokenAccess && adviserId == null)
+				adviserId = ServiceOrderTokenAuth.ADVISER_ID;
 			if (newAdviserId != null)
 				adviserId = newAdviserId;
 			ApplicantDTO applicantDto = new ApplicantDTO();
@@ -164,9 +168,10 @@ public class ApplicantController extends BaseController {
 			@RequestParam(value = "pageSize") int pageSize,
 			HttpServletRequest request, HttpServletResponse response) {
 		try {
-			if (ObjectUtil.isNull(getAdminUserLoginInfo(request)))
+			boolean tokenAccess = ServiceOrderTokenAuth.authorizeOptional(request.getParameter("token"));
+			if (!tokenAccess && ObjectUtil.isNull(getAdminUserLoginInfo(request)))
 				return new ListResponse<List<ApplicantDTO>>(false, pageSize, 0, null, "No permission !");
-			Integer newAdviserId = getAdviserId(request);
+			Integer newAdviserId = tokenAccess ? null : getAdviserId(request);
 			if (newAdviserId != null)
 				adviserId = newAdviserId;
 			int total = applicantService.count(id, name, userId, adviserId);
@@ -183,7 +188,8 @@ public class ApplicantController extends BaseController {
 			HttpServletResponse response) {
 		try {
 			super.setGetHeader(response);
-			if (ObjectUtil.isNull(getAdminUserLoginInfo(request)))
+			boolean tokenAccess = ServiceOrderTokenAuth.authorizeOptional(request.getParameter("token"));
+			if (!tokenAccess && ObjectUtil.isNull(getAdminUserLoginInfo(request)))
 				return new Response<ApplicantDTO>(1, "No permission !", null);
 			return new Response<ApplicantDTO>(0, applicantService.getById(id));
 		} catch (ServiceException e) {

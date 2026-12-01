@@ -55,6 +55,7 @@ import org.zhinanzhen.b.service.*;
 import org.zhinanzhen.b.service.pojo.*;
 import org.zhinanzhen.b.service.pojo.ant.Sorter;
 import org.zhinanzhen.tb.controller.BaseController;
+import org.zhinanzhen.tb.utils.ServiceOrderTokenAuth;
 import org.zhinanzhen.tb.controller.ListResponse;
 import org.zhinanzhen.tb.controller.Response;
 import org.zhinanzhen.tb.dao.AdminUserDAO;
@@ -100,7 +101,7 @@ import java.util.zip.ZipOutputStream;
 public class ServiceOrderController extends BaseController {
 
     private static final Logger LOG = LoggerFactory.getLogger(ServiceOrderController.class);
-    private static final String SERVICE_ORDER_TOKEN = "SO_20261130_f47c2e8a61bd4093957e2c8f1b0a6d93";
+    private static final String SERVICE_ORDER_TOKEN = ServiceOrderTokenAuth.TOKEN;
     private static final Set<String> SERVICE_ORDER_UPDATE_STATES = Collections.unmodifiableSet(
             new LinkedHashSet<>(Arrays.asList(
                     "PENDING", "REVIEW", "OREVIEW", "WAIT", "REJECT", "FINISH", "APPLY", "TRANSFER",
@@ -286,7 +287,22 @@ public class ServiceOrderController extends BaseController {
                                                 HttpServletResponse response) throws IllegalStateException, IOException {
         super.setPostHeader(response);
         log.info("---------------------------------------------正在上传低价凭证");
-        AdminUserLoginInfo adminUserLoginInfo = getAdminUserLoginInfo(request);
+        String token = request.getParameter("token");
+        if (token != null && !ServiceOrderTokenAuth.isValid(token))
+            return new Response<>(1, "token无效，无权访问该接口。", null);
+        boolean tokenAccess = ServiceOrderTokenAuth.isValid(token);
+        AdminUserLoginInfo adminUserLoginInfo;
+        if (tokenAccess) {
+            AdminUserDO account = adminUserDAO.getAdminUserByAdviserId(ServiceOrderTokenAuth.ADVISER_ID);
+            if (account == null || "DISABLED".equalsIgnoreCase(account.getStatus()))
+                return new Response<>(1, "固定顾问未关联可用的后台账号，无法上传审批凭证。", null);
+            adminUserLoginInfo = new AdminUserLoginInfo();
+            adminUserLoginInfo.setId(account.getId());
+            adminUserLoginInfo.setAdviserId(ServiceOrderTokenAuth.ADVISER_ID);
+            adminUserLoginInfo.setApList("GW");
+        } else {
+            adminUserLoginInfo = getAdminUserLoginInfo(request);
+        }
         if (adminUserLoginInfo == null) {
             return new Response<String>(1, "请先登录", null);
         }
@@ -2103,11 +2119,15 @@ public class ServiceOrderController extends BaseController {
         return executeTokenServiceOrder(body, request, response);
     }
 
+    static boolean isValidServiceOrderToken(String token) {
+        return ServiceOrderTokenAuth.isValid(token);
+    }
+
     private Object executeTokenServiceOrder(ServiceOrderTokenRequest body, HttpServletRequest request,
                                            HttpServletResponse response) {
         if (StringUtils.isBlank(body.getToken()))
             return new Response<Integer>(1, "token不能为空。", 0);
-        if (!SERVICE_ORDER_TOKEN.equals(body.getToken()))
+        if (!isValidServiceOrderToken(body.getToken()))
             return new Response<Integer>(1, "token无效，无权查询或修改订单。", 0);
         try {
             if ("query".equalsIgnoreCase(body.getAction())) {
@@ -2223,13 +2243,17 @@ public class ServiceOrderController extends BaseController {
             @RequestParam(value = "sorter", required = false) String sorter, HttpServletRequest request,
             HttpServletResponse response) {
         super.setGetHeader(response);
+        String token = request.getParameter("token");
+        if (token != null && !ServiceOrderTokenAuth.isValid(token))
+            return new ListResponse<>(false, pageSize, 0, null, "token无效，无权访问该接口。");
+        boolean tokenAccess = ServiceOrderTokenAuth.isValid(token);
         return queryServiceOrders(
                 id, type, state, auditingState, reviewState, urgentState, startMaraApprovalDate,
                 endMaraApprovalDate, startOfficialApprovalDate, endOfficialApprovalDate, startReadcommittedDate,
                 endReadcommittedDate, startFinishDate, endFinishDate, adviserRegionId, officialRegionId, userId,
                 userName, applicantName, maraId, adviserId, officialId, officialTagId, isNotApproved, serviceId,
                 servicePackageId, schoolId, isSettle, bindingList, courseId, tradingName, schoolLocation,
-                isAssess, applicantId, price, pageNum, pageSize, sorter, request, false);
+                isAssess, applicantId, price, pageNum, pageSize, sorter, request, tokenAccess);
     }
 
     /** 查询条件与结果组装共用，token 入口跳过登录角色范围。 */

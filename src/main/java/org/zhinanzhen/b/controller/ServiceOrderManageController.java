@@ -53,14 +53,17 @@ import org.zhinanzhen.tb.controller.BaseController;
 import org.zhinanzhen.tb.controller.ListResponse;
 import org.zhinanzhen.tb.controller.Response;
 import org.zhinanzhen.tb.dao.AdviserDAO;
+import org.zhinanzhen.tb.dao.AdminUserDAO;
 import org.zhinanzhen.tb.dao.UserDAO;
 import org.zhinanzhen.tb.dao.pojo.AdviserDO;
+import org.zhinanzhen.tb.dao.pojo.AdminUserDO;
 import org.zhinanzhen.tb.service.RegionService;
 import org.zhinanzhen.tb.service.ServiceException;
 import org.zhinanzhen.tb.service.UserService;
 import org.zhinanzhen.tb.service.pojo.AdviserDTO;
 import org.zhinanzhen.tb.service.pojo.RegionDTO;
 import org.zhinanzhen.tb.utils.SendEmailUtil;
+import org.zhinanzhen.tb.utils.ServiceOrderTokenAuth;
 import org.zhinanzhen.tb.utils.WXWorkAPI;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -98,6 +101,7 @@ import java.util.zip.ZipOutputStream;
 public class ServiceOrderManageController extends BaseController {
 
     private static final Logger LOG = LoggerFactory.getLogger(ServiceOrderManageController.class);
+    private static final int TOKEN_ADVISER_ID = ServiceOrderTokenAuth.ADVISER_ID;
 
     private static final String CONTRACT_UPLOAD_DIR = "/uploads/contract_data_image_url_s3/";
     private static final long MAX_CONTRACT_PDF_SIZE = 20L * 1024L * 1024L;
@@ -177,6 +181,8 @@ public class ServiceOrderManageController extends BaseController {
     private UserDAO userDAO;
     @Autowired
     private AdviserDAO adviserDAO;
+    @Resource
+    private AdminUserDAO adminUserDAO;
     @Autowired
     private MaraDAO maraDAO;
     @Autowired
@@ -348,6 +354,84 @@ public class ServiceOrderManageController extends BaseController {
         if (linkedAdviserId != null && !"GW".equalsIgnoreCase(adminUserLoginInfo.getApList())
                 && !"SUPERAD".equalsIgnoreCase(adminUserLoginInfo.getApList()))
             adviserId = linkedAdviserId.toString();
+        return createServiceOrder(adminUserLoginInfo, adviserId,
+                isPay, receiveTypeId, receiveDate, receivable, discount, received, installment,
+                paymentVoucherImageUrl1, paymentVoucherImageUrl2, paymentVoucherImageUrl3,
+                paymentVoucherImageUrl4, paymentVoucherImageUrl5, lowPriceImageUrl, perAmount, amount,
+                expectAmount, exchangeRate, currency, gst, type, deductGst, bonus, remarks, closedReason,
+                isHistory, verifyCode, refNo, userId, maraId, serviceOrderJsons, contractData, request);
+    }
+
+    @RequestMapping(value = "/addByToken", method = RequestMethod.POST)
+    @ResponseBody
+    @Transactional(rollbackFor = Exception.class)
+    public Response<Integer> addServiceOrderByToken(
+            @RequestParam(value = "token", required = false) String token,
+            @RequestParam(value = "isPay", required = false) String isPay,
+            @RequestParam(value = "receiveTypeId", required = false) String receiveTypeId,
+            @RequestParam(value = "receiveDate", required = false) String receiveDate,
+            @RequestParam(value = "receivable", required = false) String receivable,
+            @RequestParam(value = "discount", required = false) String discount,
+            @RequestParam(value = "received", required = false) String received,
+            @RequestParam(value = "installment", required = false) Integer installment,
+            @RequestParam(value = "paymentVoucherImageUrl1", required = false) String paymentVoucherImageUrl1,
+            @RequestParam(value = "paymentVoucherImageUrl2", required = false) String paymentVoucherImageUrl2,
+            @RequestParam(value = "paymentVoucherImageUrl3", required = false) String paymentVoucherImageUrl3,
+            @RequestParam(value = "paymentVoucherImageUrl4", required = false) String paymentVoucherImageUrl4,
+            @RequestParam(value = "paymentVoucherImageUrl5", required = false) String paymentVoucherImageUrl5,
+            @RequestParam(value = "lowPriceImageUrl", required = false) String lowPriceImageUrl,
+            @RequestParam(value = "perAmount", required = false) String perAmount,
+            @RequestParam(value = "amount", required = false) String amount,
+            @RequestParam(value = "expectAmount", required = false) String expectAmount,
+            @RequestParam(value = "exchangeRate", required = false) String exchangeRate,
+            @RequestParam(value = "currency", required = false) String currency,
+            @RequestParam(value = "gst", required = false) String gst,
+            @RequestParam(value = "type", required = false) String type,
+            @RequestParam(value = "deductGst", required = false) String deductGst,
+            @RequestParam(value = "bonus", required = false) String bonus,
+            @RequestParam(value = "remarks", required = false) String remarks,
+            @RequestParam(value = "closedReason", required = false) String closedReason,
+            @RequestParam(value = "isHistory", required = false) String isHistory,
+            @RequestParam(value = "verifyCode", required = false) String verifyCode,
+            @RequestParam(value = "refNo", required = false) String refNo,
+            @RequestParam(value = "officialData", required = false) String officialData,
+            @RequestParam(value = "adviserId", required = false) String ignoredAdviserId,
+            @RequestParam(value = "userId", required = false) String userId,
+            @RequestParam(value = "maraId", required = false) String maraId,
+            @RequestParam(value = "serviceOrderJson", required = false) String serviceOrderJsons,
+            @RequestParam(value = "contractData", required = false) String contractData,
+            HttpServletRequest request, HttpServletResponse response) throws ServiceException {
+        super.setPostHeader(response);
+        if (StringUtils.isBlank(token))
+            return new Response<>(1, "token不能为空。", 0);
+        if (!ServiceOrderController.isValidServiceOrderToken(token))
+            return new Response<>(1, "token无效，无权创建订单。", 0);
+
+        AdminUserDO account = adminUserDAO.getAdminUserByAdviserId(TOKEN_ADVISER_ID);
+        if (account == null || "DISABLED".equalsIgnoreCase(account.getStatus()))
+            return new Response<>(1, "固定顾问未关联可用的后台账号，无法创建订单。", 0);
+        // 审批和合同校验使用后台账号 ID，订单归属使用顾问 ID。
+        AdminUserLoginInfo operator = new AdminUserLoginInfo();
+        operator.setId(account.getId());
+        operator.setAdviserId(TOKEN_ADVISER_ID);
+        operator.setApList("GW");
+        return createServiceOrder(operator, String.valueOf(TOKEN_ADVISER_ID),
+                isPay, receiveTypeId, receiveDate, receivable, discount, received, installment,
+                paymentVoucherImageUrl1, paymentVoucherImageUrl2, paymentVoucherImageUrl3,
+                paymentVoucherImageUrl4, paymentVoucherImageUrl5, lowPriceImageUrl, perAmount, amount,
+                expectAmount, exchangeRate, currency, gst, type, deductGst, bonus, remarks, closedReason,
+                isHistory, verifyCode, refNo, userId, maraId, serviceOrderJsons, contractData, request);
+    }
+
+    private Response<Integer> createServiceOrder(AdminUserLoginInfo adminUserLoginInfo, String adviserId,
+            String isPay, String receiveTypeId, String receiveDate, String receivable, String discount,
+            String received, Integer installment, String paymentVoucherImageUrl1,
+            String paymentVoucherImageUrl2, String paymentVoucherImageUrl3, String paymentVoucherImageUrl4,
+            String paymentVoucherImageUrl5, String lowPriceImageUrl, String perAmount, String amount,
+            String expectAmount, String exchangeRate, String currency, String gst, String type,
+            String deductGst, String bonus, String remarks, String closedReason, String isHistory,
+            String verifyCode, String refNo, String userId, String maraId, String serviceOrderJsons,
+            String contractData, HttpServletRequest request) throws ServiceException {
         List<ServiceOrderJsonRequest> serviceOrderJson = new ArrayList<>();
         try {
             ObjectMapper objectMapper = new ObjectMapper();
