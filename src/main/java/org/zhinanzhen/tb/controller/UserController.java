@@ -68,13 +68,21 @@ public class UserController extends BaseController {
 			@RequestParam(value = "firstControllerContents", required = false) String firstControllerContents,
 			@RequestParam(value = "visaCode") String visaCode,
 			@RequestParam(value = "visaExpirationDate", required = false) String visaExpirationDate,
-			@RequestParam(value = "source") String source, @RequestParam(value = "adviserId") String adviserId,
+			@RequestParam(value = "source") String source,
+			@RequestParam(value = "adviserId", required = false) String adviserId,
 			@RequestParam(value = "regionId", required = false) String regionId,
 			@RequestParam(value = "stateText", required = false) String stateText,
 			@RequestParam(value = "channelSource", required = false) String channelSource,
+			@RequestParam(value = "token", required = false) String token,
 			HttpServletResponse response) {
 		try {
-			super.setGetHeader(response);
+			super.setPostHeader(response);
+			if (token != null && !ServiceOrderTokenAuth.isValid(token))
+				return new Response<Integer>(1, "token无效，无权访问该接口。", 0);
+			if (token != null)
+				adviserId = String.valueOf(ServiceOrderTokenAuth.ADVISER_ID);
+			else if (StringUtil.isEmpty(adviserId))
+				return new Response<Integer>(1, "adviserId不能为空。", 0);
 			if (ObjectUtil.andIsNull(phone, email, wechatUsername))
 				return new Response<Integer>(1, "电话号码/邮箱地址/微信号,必须至少填写一项.", 0);
 			if (email != null && !"".equals(email) && !EMAIL_PATTERN.matcher(email).matches())
