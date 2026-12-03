@@ -207,7 +207,9 @@ public class VerifyServiceImpl implements VerifyService {
                         CommissionOrderDO commissionOrderDO = commissionOrderDOS.get(0);
                         if (commissionOrderDO != null) {
                             commissionOrderDO.setBankDate(financeCodeDO.getBankDate());
-                            if (commissionOrderDO.getAmount()==financeCodeDO.getMoney())
+                            double receipt = commissionOrderDO.getPerformanceRatio() < 1
+                                    ? commissionOrderDAO.getInstallmentReceipt(commissionOrderDO.getId()) : commissionOrderDO.getAmount();
+                            if (receipt == financeCodeDO.getMoney())
                                 commissionOrderDO.setChecked(true);
                             commissionOrderDO.setBankCheck("Code");
                             if (commissionOrderDAO.updateCommissionOrder(commissionOrderDO) > 0)

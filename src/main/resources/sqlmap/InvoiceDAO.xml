@@ -367,24 +367,27 @@
         update  `b_invoice_school` set order_id =  #{idList}  where invoice_no = #{invoiceNo}
     </update>
     <update id="updateCommissionOrderZyDate">
-        update `b_commission_order`
+        UPDATE b_commission_order co JOIN b_commission_order owner
+          ON co.id = owner.id OR (co.referral_share = 1 AND owner.referral_share = 0
+              AND co.service_order_id = owner.service_order_id AND co.code = owner.code
+              AND co.installment_num = owner.installment_num)
         <choose>
             <when test=" invoiceDate==null ">
-                set zy_date = now()
+                SET co.zy_date = now()
             </when>
             <otherwise>
-                set zy_date = #{invoiceDate}
+                SET co.zy_date = #{invoiceDate}
             </otherwise>
         </choose>
-        where commission_state = 'DZY' and is_settle = 0
+        WHERE co.commission_state = 'DZY' AND co.is_settle = 0
         <if test='stateList != null'>
-            AND state IN
+            AND co.state IN
             <foreach collection="stateList" item="stateList" index="index" open="(" close=")" separator=",">
                 #{stateList}
             </foreach>
         </if>
         <if test='idList != null'>
-            AND  id IN
+            AND owner.id IN
             <foreach collection="idList" item="id" index="index" open="(" close=")" separator=",">
                 #{id}
             </foreach>

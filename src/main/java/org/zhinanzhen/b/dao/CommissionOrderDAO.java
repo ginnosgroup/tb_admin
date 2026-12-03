@@ -11,6 +11,20 @@ import org.zhinanzhen.b.dao.pojo.CommissionOrderReportDO;
 
 public interface CommissionOrderDAO {
 
+    double getInstallmentReceipt(int id);
+
+    Integer findConflictingInstallment(CommissionOrderDO installment);
+
+    int updateCounterpartAmounts(java.util.Map<String,Object> changes);
+
+    int updateCourseForService(@Param("serviceOrderId") int serviceOrderId, @Param("courseId") Integer courseId, @Param("locationId") Integer locationId);
+
+    Integer lockServiceOrder(int serviceOrderId);
+
+    CommissionOrderDO getOtherShare(@Param("order") CommissionOrderDO order);
+
+    int updateSchoolShares(CommissionOrderDO totals);
+
 	int addCommissionOrder(CommissionOrderDO commissionOrderDo);
 
 	public int countCommissionOrder(@Param("id") Integer id, @Param("regionIdList") List<Integer> regionIdList,
@@ -106,7 +120,9 @@ public interface CommissionOrderDAO {
 								  @Param("installmentNum") Integer installmentNum);
 	int updateState(int id);
 	
-	int confirm(int id);
+	int confirm(@Param("id") int id, @Param("invoiceNo") String invoiceNo);
+
+    Integer getInvoiceOwnerId(int id);
 
 	List<CommissionOrderListDO> listHalfAYearCommissionOrder(@Param("adviserId") Integer adviserId, @Param("officialId") Integer officialId,
 															 @Param("currentDateFormatted") String currentDateFormatted, @Param("sixMonthsAgoFormatted") String sixMonthsAgoFormatted);

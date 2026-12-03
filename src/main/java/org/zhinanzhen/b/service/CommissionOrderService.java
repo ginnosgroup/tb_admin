@@ -11,7 +11,14 @@ import org.zhinanzhen.tb.service.ServiceException;
 
 public interface CommissionOrderService {
 
-	int addCommissionOrder(CommissionOrderDTO commissionOrderDto) throws ServiceException;
+    double getInstallmentReceipt(int id);
+
+    CommissionOrderDTO getOtherShare(CommissionOrderDTO order);
+
+    void updateCourseForService(int serviceOrderId, Integer courseId, Integer locationId);
+
+	List<CommissionOrderDTO> addCommissionOrder(CommissionOrderDTO installment, Integer recommendAdviserId)
+            throws ServiceException;
 
 	Integer addCommissionInfoById(int id, int installment_num) throws ServiceException;
 

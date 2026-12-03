@@ -91,13 +91,36 @@ public class RefundServiceImpl extends BaseService implements RefundService {
 					}
 				}
 			}
+			RefundDO counterpartRefundDo = null;
 			if (StringUtil.equals("OVST", refundDo.getType()) && refundDo.getCommissionOrderId() != null) {
 				CommissionOrderListDO commissionOrderListDo = commissionOrderDao
 						.getCommissionOrderById(refundDo.getCommissionOrderId());
-				if (commissionOrderListDo != null)
+				if (commissionOrderListDo != null) {
 					refundDo.setCourseId(commissionOrderListDo.getCourseId());
+                    if (isRecommendationShare(commissionOrderListDo.getPerformanceRatio())) {
+                        CommissionOrderDO other = commissionOrderDao.getOtherShare(commissionOrderListDo);
+                        if (other == null || refundDao.getRefundByCommissionOrderId(other.getId()) != null)
+                            throw new ServiceException("同一期留学佣金分成缺失或已有退款单。");
+                        counterpartRefundDo = new RefundDO();
+                        BeanUtils.copyProperties(refundDo, counterpartRefundDo);
+                        counterpartRefundDo.setId(0);
+                        counterpartRefundDo.setCommissionOrderId(other.getId());
+                        counterpartRefundDo.setAdviserId(other.getAdviserId());
+                        refundDo.setAdviserId(commissionOrderListDo.getAdviserId());
+                        double total = refundDo.getAmount();
+                        refundDo.setAmount(VisaPerformanceAllocation.share(total, commissionOrderListDo.getPerformanceRatio()));
+                        counterpartRefundDo.setAmount(VisaPerformanceAllocation.share(total, other.getPerformanceRatio()));
+                        double received = refundDo.getReceived();
+                        refundDo.setReceived(VisaPerformanceAllocation.share(received, commissionOrderListDo.getPerformanceRatio()));
+                        counterpartRefundDo.setReceived(VisaPerformanceAllocation.share(received, other.getPerformanceRatio()));
+                        if (refundDo.getExpectAmount() != null) {
+                            double expected = refundDo.getExpectAmount();
+                            refundDo.setExpectAmount(VisaPerformanceAllocation.share(expected, commissionOrderListDo.getPerformanceRatio()));
+                            counterpartRefundDo.setExpectAmount(VisaPerformanceAllocation.share(expected, other.getPerformanceRatio()));
+                        }
+                    }
+                }
 			}
-			RefundDO counterpartRefundDo = null;
 			// 按佣金单已保存的实际比例拆分退款，原顾问和推荐顾问都可能承担30%或70%。
 			if (sourceVisa != null && counterpartVisa != null) {
 				BigDecimal total = BigDecimal.valueOf(refundDo.getAmount()).setScale(2, RoundingMode.HALF_UP);
@@ -148,6 +171,18 @@ public class RefundServiceImpl extends BaseService implements RefundService {
 			throw se;
 		}
 	}
+
+    private CommissionOrderDO splitStudyOrder(RefundDO refund) {
+        if (refund == null || !"OVST".equalsIgnoreCase(refund.getType()) || refund.getCommissionOrderId() == null)
+            return null;
+        CommissionOrderDO order = commissionOrderDao.getCommissionOrderById(refund.getCommissionOrderId());
+        return order != null && isRecommendationShare(order.getPerformanceRatio()) ? order : null;
+    }
+
+    private RefundDO otherStudyRefund(CommissionOrderDO order) {
+        CommissionOrderDO other = commissionOrderDao.getOtherShare(order);
+        return other == null ? null : refundDao.getRefundByCommissionOrderId(other.getId());
+    }
 
 	private VisaDO findRecommendationCounterpart(VisaDO source, List<VisaDO> visaOrders) {
 		if (source == null || visaOrders == null || !isRecommendationShare(source.getPerformanceRatio()))
@@ -232,6 +267,16 @@ public class RefundServiceImpl extends BaseService implements RefundService {
 		try {
 			RefundDO refundDo = mapper.map(refundDto, RefundDO.class);
 			RefundDO existingRefund = refundDao.getRefundById(refundDo.getId());
+            CommissionOrderDO studyOrder = splitStudyOrder(existingRefund);
+            if (studyOrder != null && refundDo.getAmount() > 0 && refundDo.getAmount() != existingRefund.getAmount()) {
+                RefundDO other = otherStudyRefund(studyOrder);
+                if (other == null)
+                    throw new ServiceException("同一期留学佣金缺少配对退款单。");
+                other.setAmount(VisaPerformanceAllocation.counterpartAmount(refundDo.getAmount(), studyOrder.getPerformanceRatio()));
+                if (refundDao.updateRefund(other) <= 0 || refundDao.updateRefund(refundDo) <= 0)
+                    throw new ServiceException("留学佣金退款分成更新失败。");
+                return 1;
+            }
 			VisaDO sourceVisa = existingRefund != null && "VISA".equalsIgnoreCase(existingRefund.getType())
 					&& existingRefund.getVisaId() != null ? visaDao.getVisaById(existingRefund.getVisaId()) : null;
 			if (refundDo.getAmount() > 0 && sourceVisa != null
@@ -267,6 +312,12 @@ public class RefundServiceImpl extends BaseService implements RefundService {
 		}
 		try {
 			RefundDO refund = refundDao.getRefundById(id);
+            CommissionOrderDO studyOrder = splitStudyOrder(refund);
+            if (studyOrder != null) {
+                RefundDO other = otherStudyRefund(studyOrder);
+                if (other != null && refundDao.deleteRefundById(other.getId()) <= 0)
+                    throw new ServiceException("同一期留学佣金配对退款删除失败。");
+            }
 			if (refund != null && "VISA".equalsIgnoreCase(refund.getType()) && refund.getVisaId() != null) {
 				VisaDO sourceVisa = visaDao.getVisaById(refund.getVisaId());
 				if (sourceVisa != null && isRecommendationShare(sourceVisa.getPerformanceRatio())) {

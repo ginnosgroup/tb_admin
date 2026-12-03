@@ -474,14 +474,16 @@ public class Scheduled {
                         CommissionOrderDO commissionOrderDO = commissionOrderDOS.get(0);
                         if (commissionOrderDO != null) {
                             commissionOrderDO.setBankDate(financeCodeDO.getBankDate());
-                            if (commissionOrderDO.getAmount()==financeCodeDO.getMoney())
+                            double receipt = commissionOrderDO.getPerformanceRatio() < 1
+                                    ? commissionOrderDAO.getInstallmentReceipt(commissionOrderDO.getId()) : commissionOrderDO.getAmount();
+                            if (receipt == financeCodeDO.getMoney())
                                 commissionOrderDO.setChecked(true);
                             commissionOrderDO.setBankCheck("Code");
                             if (commissionOrderDAO.updateCommissionOrder(commissionOrderDO) > 0){
                                 financeCodeDO.setOrderId("CS" + commissionOrderDO.getId());
                                 financeCodeDO.setAdviserId(commissionOrderDO.getAdviserId());
                                 financeCodeDO.setUserId(commissionOrderDO.getUserId());
-                                financeCodeDO.setAmount(commissionOrderDO.getAmount());
+                                financeCodeDO.setAmount(receipt);
                                 if (commissionOrderDO.getSchoolId()>0) {
                                     SchoolDO schoolDO = schoolDAO.getSchoolById(commissionOrderDO.getSchoolId());
                                     if (schoolDO != null)

@@ -374,10 +374,20 @@ public class InvoiceServiceImpl extends BaseService implements InvoiceService {
     }
 
 
+    private String[] invoiceOwnerIds(String[] ids) {
+        Set<String> owners = new LinkedHashSet<>();
+        for (String id : ids) {
+            Integer owner = StringUtils.isNumeric(id) ? commissionOrderDAO.getInvoiceOwnerId(Integer.parseInt(id)) : null;
+            owners.add(owner == null ? id : owner.toString());
+        }
+        return owners.toArray(new String[0]);
+    }
+
     //关联留学订单id
     @Override
     @Transactional
     public int relationCommissionOrder(String[] idList, String invoiceNo, String invoiceDate) {
+        idList = invoiceOwnerIds(idList);
         //b_invoce_school中插入order_id
         int resulti =  invoiceDAO.insertCommissionOrderIdInInvoice(StringUtils.join(idList, ",") , invoiceNo);
         //int resultin =  invoiceDAO.insertCommissionOrderIdInInvoice(StringUtils.join(idList, ",") , newInvoiceNo);
@@ -575,7 +585,7 @@ public class InvoiceServiceImpl extends BaseService implements InvoiceService {
     @Transactional
     public String updateSCInvoice(Map paramMap) throws ServiceException {
         String invoiceNo = (String) paramMap.get("invoiceNo");
-        String idList [] =  ((String) paramMap.get("idList")).split(",");
+        String idList [] =  invoiceOwnerIds(((String) paramMap.get("idList")).split(","));
         List<InvoiceSchoolDescriptionDO> description = (List<InvoiceSchoolDescriptionDO>) paramMap.get("description");
         description = checkSchoolDescriptionInstallmentDueDate(description);
         String invoiceDate = (String) paramMap.get("invoiceDate");
@@ -650,6 +660,10 @@ public class InvoiceServiceImpl extends BaseService implements InvoiceService {
             }
         }
         for (InvoiceSchoolDescriptionDO invoiceSchoolDescriptionDO : _description)  {
+            if (invoiceSchoolDescriptionDO.getCommissionOrderId() > 0) {
+                Integer owner = commissionOrderDAO.getInvoiceOwnerId(invoiceSchoolDescriptionDO.getCommissionOrderId());
+                if (owner != null) invoiceSchoolDescriptionDO.setCommissionOrderId(owner);
+            }
             if (invoiceSchoolDescriptionDO.getInstallmentDueDate() == null || ymdsdf.format(invoiceSchoolDescriptionDO.getInstallmentDueDate()).equalsIgnoreCase(STR1900)){
                 throw  new ServiceException("installment due date 时间错误!") ;
             }

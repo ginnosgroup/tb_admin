@@ -2316,14 +2316,8 @@ public class ServiceOrderManageController extends BaseController {
                 if (officialId != null &&!String.valueOf(officialId1).equals(officialId)) {
                     int v = cloudDiskService.updateofficialId(officialId1,Integer.valueOf(officialId));
                 }
-                if ("OVST".equalsIgnoreCase(serviceOrderDto.getType())) {
-                    // 如果留学订单有佣金订单同步更改
-                    CommissionOrderDTO commissionOrderByServiceOrderId = commissionOrderService.getCommissionOrderByServiceOrderId(serviceOrderDto.getId());
-                    if (commissionOrderByServiceOrderId != null) {
-                        commissionOrderByServiceOrderId.setCourseId(serviceOrderDto.getCourseId());
-                        commissionOrderByServiceOrderId.setSchoolInstitutionLocationId(serviceOrderDto.getSchoolInstitutionLocationId());
-                        commissionOrderService.updateCommissionOrder(commissionOrderByServiceOrderId);
-                    }
+                if ("OVST".equalsIgnoreCase(serviceOrderDto.getType()) && (courseId != null || schoolInstitutionLocationId != null)) {
+                    commissionOrderService.updateCourseForService(serviceOrderDto.getId(), courseId, schoolInstitutionLocationId);
                 }
                 ApplicantDTO applicantDto = serviceOrderDto.getApplicant();
                 if (applicantDto != null && applicantBirthday != null) {
@@ -5104,11 +5098,7 @@ public class ServiceOrderManageController extends BaseController {
                         return new Response<Integer>(1, "修改失败.", null);
                 } else if (serviceOrderDto.getCourseId() > 0) {
                     orderDto.setCourseId(serviceOrderDto.getCourseId());
-                    CommissionOrderListDTO commissionOrderById = commissionOrderService.getCommissionOrderById(orderDto.getId());
-                    if (commissionOrderById != null) {
-                        commissionOrderById.setCourseId(serviceOrderDto.getCourseId());
-                        commissionOrderService.updateCommissionOrderByServiceOrderId(commissionOrderById);
-                    }
+                    commissionOrderService.updateCourseForService(orderDto.getId(), serviceOrderDto.getCourseId(), null);
                     if (serviceOrderService.updateServiceOrder(orderDto) > 0)
                         return new Response<>(0, "修改成功", null);
                     else

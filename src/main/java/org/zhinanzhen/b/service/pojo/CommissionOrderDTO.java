@@ -45,6 +45,10 @@ public class CommissionOrderDTO {
 
 	private int adviserId;
 
+	private double performanceRatio = 1.00;
+
+	private boolean referralShare;
+
 	private int officialId;
 
 	private boolean isStudying;

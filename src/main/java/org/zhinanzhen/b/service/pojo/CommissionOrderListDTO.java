@@ -12,6 +12,11 @@ import lombok.Setter;
 
 public class CommissionOrderListDTO extends CommissionOrderDTO {
 
+    // 两条顾问业绩记录对应同一笔学校发票。
+    @Getter @Setter private Integer invoiceOrderId;
+    @Getter @Setter private Double invoiceReceiptAmount;
+    @Getter @Setter private Double invoiceExpectAmount;
+
 	@Getter
 	@Setter
 	private String newId;

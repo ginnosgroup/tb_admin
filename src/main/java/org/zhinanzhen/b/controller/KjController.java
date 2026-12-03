@@ -227,7 +227,8 @@ public class KjController extends BaseController {
 							CommissionOrderListDTO commissionOrderListDto = commissionOrderService
 									.getCommissionOrderById(id);
 							if (commissionOrderListDto != null)
-								if (commissionOrderListDto.getAmount() == amount) {
+								if ((commissionOrderListDto.getPerformanceRatio() < 1 ? commissionOrderService.getInstallmentReceipt(commissionOrderListDto.getId())
+                                        : commissionOrderListDto.getAmount()) == amount) {
 									commissionOrderListDto.setBankCheck(_id);
 									commissionOrderListDto.setChecked(true);
 									commissionOrderService.updateCommissionOrder(commissionOrderListDto);
@@ -249,7 +250,8 @@ public class KjController extends BaseController {
 								CommissionOrderListDTO commissionOrderListDto = commissionOrderService
 										.getFirstCommissionOrderByServiceOrderId(serviceOrderDto.getId());
 								if (commissionOrderListDto != null)
-									if (commissionOrderListDto.getAmount() == amount) {
+									if ((commissionOrderListDto.getPerformanceRatio() < 1 ? commissionOrderService.getInstallmentReceipt(commissionOrderListDto.getId())
+                                        : commissionOrderListDto.getAmount()) == amount) {
 										commissionOrderListDto.setBankCheck(_id);
 										commissionOrderListDto.setChecked(true);
 										commissionOrderService.updateCommissionOrder(commissionOrderListDto);

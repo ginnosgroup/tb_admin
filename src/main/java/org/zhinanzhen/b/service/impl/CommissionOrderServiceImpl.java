@@ -4,7 +4,9 @@ import com.ikasoa.core.ErrorCodeEnum;
 import com.ikasoa.core.utils.ListUtil;
 import com.ikasoa.core.utils.ObjectUtil;
 import com.ikasoa.core.utils.StringUtil;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
+import org.zhinanzhen.b.service.VisaPerformanceAllocation;
 import org.springframework.transaction.annotation.Transactional;
 import org.zhinanzhen.b.config.GlobalThreadPool;
 import org.zhinanzhen.b.controller.BaseCommissionOrderController.ReviewKjStateEnum;
@@ -15,9 +17,11 @@ import org.zhinanzhen.b.service.pojo.*;
 import org.zhinanzhen.b.service.pojo.ant.Sorter;
 import org.zhinanzhen.tb.dao.AdminUserDAO;
 import org.zhinanzhen.tb.dao.AdviserDAO;
+import org.zhinanzhen.tb.dao.RegionDAO;
 import org.zhinanzhen.tb.dao.UserDAO;
 import org.zhinanzhen.tb.dao.pojo.AdminUserDO;
 import org.zhinanzhen.tb.dao.pojo.AdviserDO;
+import org.zhinanzhen.tb.dao.pojo.RegionDO;
 import org.zhinanzhen.tb.dao.pojo.UserDO;
 import org.zhinanzhen.tb.service.ServiceException;
 import org.zhinanzhen.tb.service.impl.BaseService;
@@ -64,6 +68,9 @@ public class CommissionOrderServiceImpl extends BaseService implements Commissio
     private AdviserDAO adviserDao;
 
     @Resource
+    private RegionDAO regionDAO;
+
+    @Resource
     private OfficialDAO officialDao;
 
     @Resource
@@ -101,7 +108,7 @@ public class CommissionOrderServiceImpl extends BaseService implements Commissio
 
     @Override
     @Transactional(rollbackFor = ServiceException.class)
-    public int addCommissionOrder(CommissionOrderDTO commissionOrderDto) throws ServiceException {
+    public List<CommissionOrderDTO> addCommissionOrder(CommissionOrderDTO commissionOrderDto, Integer recommendAdviserId) throws ServiceException {
         if (commissionOrderDto == null) {
             ServiceException se = new ServiceException("commissionOrderDto is null !");
             se.setCode(ErrorCodeEnum.PARAMETER_ERROR.code());
@@ -127,39 +134,80 @@ public class CommissionOrderServiceImpl extends BaseService implements Commissio
             }
         }
         try {
-            CommissionOrderDO commissionOrderDo = mapper.map(commissionOrderDto, CommissionOrderDO.class);
-//			List<ServiceOrderReviewDO> serviceOrderReviews = serviceOrderReviewDao
-//					.listServiceOrderReview(commissionOrderDo.getServiceOrderId(), null, null, null, null, null);
-//			if (serviceOrderReviews == null || serviceOrderReviews.size() == 0) {
-//				ServiceException se = new ServiceException("服务订单需要审核后才能创建佣金订单!");
-//				se.setCode(ErrorCodeEnum.DATA_ERROR.code());
-//				throw se;
-//			}
-            if (commissionOrderDao.countCommissionOrderByServiceOrderIdAndExcludeCode(
-                    commissionOrderDo.getServiceOrderId(), commissionOrderDo.getCode()) > 0) {
-                ServiceException se = new ServiceException("已创建过佣金订单,不能重复创建!");
-                se.setCode(ErrorCodeEnum.OTHER_ERROR.code());
-                throw se;
+            int serviceOrderId = commissionOrderDto.getServiceOrderId();
+            if (commissionOrderDao.lockServiceOrder(serviceOrderId) == null)
+                throw new ServiceException("服务订单不存在。");
+            if (commissionOrderDao.findConflictingInstallment(mapper.map(commissionOrderDto, CommissionOrderDO.class)) != null)
+                throw new ServiceException("已创建过佣金订单,不能重复创建!");
+
+            double ratio = VisaPerformanceAllocation.primaryRatio(commissionOrderDto.getAdviserId(), recommendAdviserId);
+            List<CommissionOrderDTO> records = new ArrayList<>(2);
+            records.add(insertCommissionShare(commissionOrderDto, commissionOrderDto.getAdviserId(), ratio, false));
+            if (ratio != 1.00)
+                records.add(insertCommissionShare(commissionOrderDto, recommendAdviserId, ratio == 0.70 ? 0.30 : 0.70, true));
+
+            CommissionOrderDTO primary = records.get(0);
+            if (primary.isSettle() && primary.getInstallmentNum() == 1 && StringUtil.isNotEmpty(primary.getInvoiceNumber())) {
+                invoiceDAO.insertCommissionOrderIdInInvoice(String.valueOf(primary.getId()), primary.getInvoiceNumber());
+                invoiceDAO.updateScDescCommissionOrderByInvoiceNo(primary.getInvoiceNumber(), primary.getId());
             }
-            if (commissionOrderDao.addCommissionOrder(commissionOrderDo) > 0) {
-                commissionOrderDto.setId(commissionOrderDo.getId());
-                String invoiceNumber = commissionOrderDo.getInvoiceNumber();
-//				ServiceOrderReviewDO serviceOrderReviewDo = serviceOrderReviews.get(0);
-//				serviceOrderReviewDo.setCommissionOrderId(commissionOrderDo.getId());
-//				serviceOrderReviewDao.addServiceOrderReview(serviceOrderReviewDo);
-                if (commissionOrderDo.isSettle() && StringUtil.isNotEmpty(invoiceNumber)
-                        && commissionOrderDo.getInstallmentNum() == 1) {// 提前扣拥的第一笔单子可能需要绑定一下发票
-                    invoiceDAO.insertCommissionOrderIdInInvoice(String.valueOf(commissionOrderDo.getId()), invoiceNumber);
-                    invoiceDAO.updateScDescCommissionOrderByInvoiceNo(invoiceNumber, commissionOrderDo.getId());
-                }
-                return commissionOrderDo.getId();
-            } else
-                return 0;
+            return records;
         } catch (Exception e) {
             ServiceException se = new ServiceException(e);
             se.setCode(ErrorCodeEnum.OTHER_ERROR.code());
             throw se;
         }
+    }
+
+    @Override
+    public double getInstallmentReceipt(int id) {
+        return commissionOrderDao.getInstallmentReceipt(id);
+    }
+
+    @Override
+    public CommissionOrderDTO getOtherShare(CommissionOrderDTO order) {
+        CommissionOrderDO other = commissionOrderDao.getOtherShare(mapper.map(order, CommissionOrderDO.class));
+        return other == null ? null : mapper.map(other, CommissionOrderDTO.class);
+    }
+
+    @Override
+    public void updateCourseForService(int serviceOrderId, Integer courseId, Integer locationId) {
+        commissionOrderDao.updateCourseForService(serviceOrderId, courseId, locationId);
+    }
+
+    private static void addCounterpartAmount(Map<String, Object> changes, String field,
+                                             double before, double after, double ratio) {
+        if (Double.compare(before, after) != 0)
+            changes.put(field, VisaPerformanceAllocation.counterpartAmount(after, ratio));
+    }
+
+    private CommissionOrderDTO insertCommissionShare(CommissionOrderDTO installment, int adviserId,
+                                                      double ratio, boolean referral) throws ServiceException {
+        CommissionOrderDTO record = new CommissionOrderDTO();
+        BeanUtils.copyProperties(installment, record);
+        record.setAdviserId(adviserId);
+        record.setPerformanceRatio(ratio);
+        record.setReferralShare(referral);
+        if (ratio != 1.00) {
+            record.setPerAmount(VisaPerformanceAllocation.share(installment.getPerAmount(), ratio));
+            record.setAmount(VisaPerformanceAllocation.share(installment.getAmount(), ratio));
+            record.setDiscount(VisaPerformanceAllocation.share(installment.getDiscount(), ratio));
+            record.setCommission(VisaPerformanceAllocation.share(installment.getCommission(), ratio));
+            record.setExpectAmount(VisaPerformanceAllocation.share(installment.getExpectAmount(), ratio));
+            record.setSureExpectAmount(VisaPerformanceAllocation.share(installment.getSureExpectAmount(), ratio));
+            record.setGst(VisaPerformanceAllocation.share(installment.getGst(), ratio));
+            record.setDeductGst(VisaPerformanceAllocation.share(installment.getDeductGst(), ratio));
+            record.setBonus(VisaPerformanceAllocation.share(installment.getBonus(), ratio));
+        }
+        if (referral) {
+            record.setInvoiceNumber(null);
+            record.setVerifyCode(null);
+        }
+        CommissionOrderDO row = mapper.map(record, CommissionOrderDO.class);
+        if (commissionOrderDao.addCommissionOrder(row) != 1)
+            throw new ServiceException("留学佣金分配保存失败。");
+        record.setId(row.getId());
+        return record;
     }
 
     @Override
@@ -271,27 +319,27 @@ public class CommissionOrderServiceImpl extends BaseService implements Commissio
         }
         try {
             CommissionOrderDO commissionOrderDo = mapper.map(commissionOrderDto, CommissionOrderDO.class);
-            // 同步修改同一批佣金订单的顾问和文案
-//            if (commissionOrderDo.getAdviserId() > 0 || commissionOrderDo.getOfficialId() > 0) {
-//                CommissionOrderListDO commissionOrderListDo = commissionOrderDao.getCommissionOrderById(commissionOrderDo.getId());
-//                if (commissionOrderListDo == null) {
-//                    ServiceException se = new ServiceException("佣金订单ID:" + commissionOrderDo.getId() + ",数据不正确或不存在!");
-//                    se.setCode(ErrorCodeEnum.DATA_ERROR.code());
-//                    throw se;
-//                }
-//                for (CommissionOrderDO _commissionOrderDo : commissionOrderDao
-//                        .listCommissionOrderByCode(commissionOrderListDo.getCode())) {
-//                    if (_commissionOrderDo.getId() != commissionOrderDo.getId() && (ReviewKjStateEnum.PENDING.toString()
-//                            .equalsIgnoreCase(_commissionOrderDo.getState())
-//                            || ReviewKjStateEnum.REVIEW.toString().equalsIgnoreCase(_commissionOrderDo.getState())
-//                            || ReviewKjStateEnum.WAIT.toString().equalsIgnoreCase(_commissionOrderDo.getState()))) {
-//                        _commissionOrderDo.setAdviserId(commissionOrderDo.getAdviserId());
-//                        _commissionOrderDo.setOfficialId(commissionOrderDo.getOfficialId());
-//                        LOG.info("修改留学佣金订单(_commissionOrderDo=" + _commissionOrderDo + ").");
-//                        commissionOrderDao.updateCommissionOrder(_commissionOrderDo);
-//                    }
-//                }
-//            }
+            if (commissionOrderDto.getPerformanceRatio() < 1) {
+                commissionOrderDao.lockServiceOrder(commissionOrderDto.getServiceOrderId());
+                CommissionOrderDO before = commissionOrderDao.getCommissionOrderById(commissionOrderDto.getId());
+                if (before == null)
+                    throw new ServiceException("佣金订单不存在。");
+                Map<String, Object> changes = new HashMap<>();
+                addCounterpartAmount(changes, "perAmount", before.getPerAmount(), commissionOrderDo.getPerAmount(), before.getPerformanceRatio());
+                addCounterpartAmount(changes, "amount", before.getAmount(), commissionOrderDo.getAmount(), before.getPerformanceRatio());
+                addCounterpartAmount(changes, "discount", before.getDiscount(), commissionOrderDo.getDiscount(), before.getPerformanceRatio());
+                addCounterpartAmount(changes, "sureExpectAmount", before.getSureExpectAmount(), commissionOrderDo.getSureExpectAmount(), before.getPerformanceRatio());
+                addCounterpartAmount(changes, "schoolPaymentAmount", before.getSchoolPaymentAmount(), commissionOrderDo.getSchoolPaymentAmount(), before.getPerformanceRatio());
+                addCounterpartAmount(changes, "bonus", before.getBonus(), commissionOrderDo.getBonus(), before.getPerformanceRatio());
+                if (!changes.isEmpty()) {
+                    CommissionOrderDO other = commissionOrderDao.getOtherShare(before);
+                    if (other == null)
+                        throw new ServiceException("同一期留学佣金缺少顾问分成记录。");
+                    changes.put("id", other.getId());
+                    if (commissionOrderDao.updateCounterpartAmounts(changes) != 1)
+                        throw new ServiceException("留学佣金分成更新失败。");
+                }
+            }
             LOG.info("修改留学佣金订单(commissionOrderDo=" + commissionOrderDo + ").");
             return commissionOrderDao.updateCommissionOrder(commissionOrderDo);
         } catch (Exception e) {
@@ -549,6 +597,15 @@ public class CommissionOrderServiceImpl extends BaseService implements Commissio
             double totalPerAmount = 0.00;
             double totalAmount = 0.00;
             for (CommissionOrderDO commissionOrderDo : list) {
+                if (commissionOrderListDo.getPerformanceRatio() < 1
+                        && commissionOrderDo.getInstallmentNum() == commissionOrderListDo.getInstallmentNum()
+                        && commissionOrderDo.getServiceOrderId() == commissionOrderListDo.getServiceOrderId()
+                        && commissionOrderDo.isReferralShare() != commissionOrderListDo.isReferralShare()) {
+                    commissionOrderListDto.setInvoiceOrderId(commissionOrderListDo.isReferralShare()
+                            ? commissionOrderDo.getId() : commissionOrderListDo.getId());
+                    commissionOrderListDto.setInvoiceReceiptAmount(roundHalfUp2(commissionOrderDo.getAmount() + commissionOrderListDo.getAmount()));
+                    commissionOrderListDto.setInvoiceExpectAmount(roundHalfUp2(commissionOrderDo.getExpectAmount() + commissionOrderListDo.getExpectAmount()));
+                }
                 totalPerAmount += commissionOrderDo.getPerAmount();
                 // if (commissionOrderDo.getBonus() > 0)
                 if (commissionOrderDo.getPaymentVoucherImageUrl1() != null
@@ -572,6 +629,24 @@ public class CommissionOrderServiceImpl extends BaseService implements Commissio
         // 添加服务订单信息
         ServiceOrderDO serviceOrderById = serviceOrderDAO.getServiceOrderById(commissionOrderListDto.getServiceOrderId());
         if (ObjectUtil.isNotNull(serviceOrderById)) {
+            if (StringUtil.isEmpty(serviceOrderById.getAdviserName()) && serviceOrderById.getAdviserId() > 0) {
+                AdviserDO primaryAdviser = adviserDao.getAdviserById(serviceOrderById.getAdviserId());
+                if (primaryAdviser != null)
+                    serviceOrderById.setAdviserName(primaryAdviser.getName());
+            }
+            Integer recommendAdviserId = serviceOrderById.getRecommendAdviserId();
+            if (recommendAdviserId != null && recommendAdviserId > 0) {
+                AdviserDO recommendAdviser = adviserDao.getAdviserById(recommendAdviserId);
+                if (recommendAdviser != null) {
+                    AdviserDTO recommendAdviserDto = mapper.map(recommendAdviser, AdviserDTO.class);
+                    RegionDO region = regionDAO.getRegionById(recommendAdviser.getRegionId());
+                    if (region != null) {
+                        recommendAdviserDto.setRegionName(region.getName());
+                        recommendAdviserDto.setRegionDo(region);
+                    }
+                    serviceOrderById.setRecommendAdviser(recommendAdviserDto);
+                }
+            }
             commissionOrderListDto.setServiceOrder(serviceOrderById);
         }
 
@@ -725,6 +800,14 @@ public class CommissionOrderServiceImpl extends BaseService implements Commissio
 		}
 		try {
 			CommissionOrderListDO currentCommissionOrderListDo = commissionOrderDao.getCommissionOrderById(id);
+			if (currentCommissionOrderListDo == null)
+                return 0;
+            commissionOrderDao.lockServiceOrder(currentCommissionOrderListDo.getServiceOrderId());
+            if (currentCommissionOrderListDo.getPerformanceRatio() < 1) {
+                CommissionOrderDO other = commissionOrderDao.getOtherShare(currentCommissionOrderListDo);
+                if (other == null || commissionOrderDao.deleteCommissionOrderById(other.getId()) <= 0)
+                    throw new ServiceException("同一期佣金分成删除失败。");
+            }
 			List<CommissionOrderDO> commissionOrderList = commissionOrderDao
 					.listCommissionOrderByServiceOrderId(currentCommissionOrderListDo.getServiceOrderId());
 			for (CommissionOrderDO commissionOrderDo : commissionOrderList) {
@@ -813,8 +896,11 @@ public class CommissionOrderServiceImpl extends BaseService implements Commissio
 				}
 			}
 			 */
-            return commissionOrderDao.updateCommissionOrderByServiceOrderId(commissionOrderDo) > 0 ?
-                    commissionOrderDo.getId() : 0;
+            if (commissionOrderDao.updateCommissionOrderByServiceOrderId(commissionOrderDo) <= 0)
+                return 0;
+            CommissionInfoDO installment = commissionOrderDao.getCommissionStateById(
+                    commissionOrderDo.getServiceOrderId(), commissionOrderDo.getInstallmentNum());
+            return installment == null ? 0 : installment.getId();
         } catch (Exception e) {
             ServiceException se = new ServiceException(e);
             se.setCode(ErrorCodeEnum.OTHER_ERROR.code());
@@ -970,6 +1056,7 @@ public class CommissionOrderServiceImpl extends BaseService implements Commissio
     }
 
     @Override
+    @Transactional(rollbackFor = ServiceException.class)
     public Integer addCommissionInfoById(int id, int installment_num) throws ServiceException {
         if (id <= 0) {
             ServiceException se = new ServiceException("id is error !");
@@ -977,9 +1064,12 @@ public class CommissionOrderServiceImpl extends BaseService implements Commissio
             throw se;
         }
         try {
-            commissionOrderDao.addCommissionInfoById(id);
-            CommissionInfoDO infoDO = commissionOrderDao.getCommissionStateById(id, installment_num);
-            return commissionOrderDao.updateState(infoDO.getId());
+            commissionOrderDao.lockServiceOrder(id);
+            if (commissionOrderDao.getCommissionStateById(id, installment_num) != null)
+                return 1;
+            if (commissionOrderDao.addCommissionInfoById(id) <= 0)
+                throw new ServiceException("没有可用于新增分期的佣金订单。");
+            return 1;
 
         } catch (Exception e) {
             ServiceException se = new ServiceException(e);
@@ -1070,7 +1160,7 @@ public class CommissionOrderServiceImpl extends BaseService implements Commissio
 		}
 		String[] idArray = orderIds.split(",");
 		for (String orderId : idArray)
-			i += commissionOrderDao.confirm(Integer.parseInt(orderId));
+			i += commissionOrderDao.confirm(Integer.parseInt(orderId), invoiceNo);
 		return i;
 
 	}

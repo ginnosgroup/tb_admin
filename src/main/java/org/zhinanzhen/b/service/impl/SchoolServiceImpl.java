@@ -542,11 +542,31 @@ public class SchoolServiceImpl extends BaseService implements SchoolService {
 		return schoolSettingDtoList;
 	}
 
+    private List<CommissionOrderListDO> calculationOrders(Date start, Date end, String school, CommissionOrderListDTO refund) {
+        List<CommissionOrderListDO> orders = commissionOrderDao.listCommissionOrderBySchool(start, end, school);
+        if (refund != null && refund.getPerformanceRatio() < 1) {
+            for (CommissionOrderListDO order : orders)
+                if (sameRefundInstallment(order, refund)) order.setAmount(refund.getAmount());
+        }
+        return orders;
+    }
+
+    private boolean sameRefundInstallment(CommissionOrderListDO order, CommissionOrderListDTO target) {
+        return target != null && target.getPerformanceRatio() < 1
+                && order.getServiceOrderId() == target.getServiceOrderId()
+                && order.getInstallmentNum() == target.getInstallmentNum()
+                && java.util.Objects.equals(order.getCode(), target.getCode());
+    }
+
 	private void updateCommissionOrderOrCaptureRefundCalculation(CommissionOrderListDO commissionOrder,
 			CommissionOrderListDTO calculationTarget, boolean persistCommissionOrder) {
 		if (persistCommissionOrder) {
-			commissionOrderDao.updateCommissionOrder(commissionOrder);
-		} else if (calculationTarget != null && commissionOrder.getId() == calculationTarget.getId()) {
+			if (commissionOrder.getPerformanceRatio() < 1)
+                commissionOrderDao.updateSchoolShares(commissionOrder);
+            else
+                commissionOrderDao.updateCommissionOrder(commissionOrder);
+		} else if (calculationTarget != null && (commissionOrder.getId() == calculationTarget.getId()
+                || sameRefundInstallment(commissionOrder, calculationTarget))) {
 			calculationTarget.setExpectAmount(commissionOrder.getExpectAmount());
 		}
 	}
@@ -557,8 +577,7 @@ public class SchoolServiceImpl extends BaseService implements SchoolService {
 
 	private void schoolSetting1(String schoolName, Date startDate, Date endDate, String parameters,
 			CommissionOrderListDTO calculationTarget, boolean persistCommissionOrder) {
-		List<CommissionOrderListDO> list = commissionOrderDao.listCommissionOrderBySchool(startDate, endDate,
-				schoolName);
+		List<CommissionOrderListDO> list = calculationOrders(startDate, endDate, schoolName, calculationTarget);
 		list.forEach(co -> {
 			double fee = co.getAmount();
 			co.setCommission(fee * (Double.parseDouble(parameters.trim()) * 0.01));
@@ -582,8 +601,7 @@ public class SchoolServiceImpl extends BaseService implements SchoolService {
 			return;
 		}
 		double proportion = Double.parseDouble(_parameters[0].trim());
-		List<CommissionOrderListDO> list = commissionOrderDao.listCommissionOrderBySchool(startDate, endDate,
-				schoolName);
+		List<CommissionOrderListDO> list = calculationOrders(startDate, endDate, schoolName, calculationTarget);
 
 		for (int i = 1; i < _parameters.length; i++) {
 			String[] _parameter = _parameters[i].split("/");
@@ -624,8 +642,7 @@ public class SchoolServiceImpl extends BaseService implements SchoolService {
 			return;
 		}
 		double proportion = Double.parseDouble(_parameters[0].trim());
-		List<CommissionOrderListDO> list = commissionOrderDao.listCommissionOrderBySchool(startDate, endDate,
-				schoolName);
+		List<CommissionOrderListDO> list = calculationOrders(startDate, endDate, schoolName, calculationTarget);
 
 		for (int i = 1; i < _parameters.length; i++) {
 			String[] _parameter = _parameters[i].split("/");
@@ -658,8 +675,7 @@ public class SchoolServiceImpl extends BaseService implements SchoolService {
 		String[] _parameters = parameters.split("[|]");
 		if (_parameters.length == 1)
 			return;
-		List<CommissionOrderListDO> list = commissionOrderDao.listCommissionOrderBySchool(startDate, endDate,
-				schoolName);
+		List<CommissionOrderListDO> list = calculationOrders(startDate, endDate, schoolName, calculationTarget);
 		for (int i = 1; i < _parameters.length; i++) {
 			String[] _parameter = _parameters[i].split("/");
 			if (_parameter.length == 2) {
@@ -698,8 +714,7 @@ public class SchoolServiceImpl extends BaseService implements SchoolService {
 		String[] _parameters = parameters.split("[|]");
 		if (_parameters.length == 1)
 			return;
-		List<CommissionOrderListDO> list = commissionOrderDao.listCommissionOrderBySchool(startDate, endDate,
-				schoolSetting.getSchoolName());
+		List<CommissionOrderListDO> list = calculationOrders(startDate, endDate, schoolSetting.getSchoolName(), calculationTarget);
 		for (int i = 1; i < _parameters.length; i++) {
 			String[] _parameter = _parameters[i].split("/");
 			if (_parameter.length == 2) {
@@ -750,8 +765,7 @@ public class SchoolServiceImpl extends BaseService implements SchoolService {
 			listSubjectSetting(schoolSetting.getId()); // 初始化subjectSetting
 		} catch (ServiceException e) {
 		}
-		List<CommissionOrderListDO> list = commissionOrderDao.listCommissionOrderBySchool(startDate, endDate,
-				schoolSetting.getSchoolName());
+		List<CommissionOrderListDO> list = calculationOrders(startDate, endDate, schoolSetting.getSchoolName(), calculationTarget);
 		String[] _parameter = parameters.split("/");
 		if (_parameter.length == 2) {
 			int number = Integer.parseInt(_parameter[1].trim());
@@ -796,8 +810,7 @@ public class SchoolServiceImpl extends BaseService implements SchoolService {
 //			listSubjectSetting(schoolSetting.getId()); // 初始化subjectSetting
 //		} catch (ServiceException e) {
 //		}
-		List<CommissionOrderListDO> list = commissionOrderDao.listCommissionOrderBySchool(startDate, endDate,
-				schoolSetting.getSchoolName());
+		List<CommissionOrderListDO> list = calculationOrders(startDate, endDate, schoolSetting.getSchoolName(), calculationTarget);
 		list.forEach(co -> {
 //			SubjectSettingDO subjectSettingDo = subjectSettingDao.get(schoolSetting.getId(),
 //					schoolSetting.getSchoolName());

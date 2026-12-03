@@ -461,6 +461,7 @@ public class ServiceOrderController extends BaseController {
                                              @RequestParam(value = "serviceOrderApplicantList", required = false) String serviceOrderApplicantListJson,
                                              @RequestParam(value = "maraId", required = false) String maraId,
                                              @RequestParam(value = "adviserId") String adviserId,
+                                             @RequestParam(value = "recommendAdviserId", required = false) Integer recommendAdviserId,
                                              @RequestParam(value = "officialId", required = false) String officialId,
                                              @RequestParam(value = "remarks", required = false) String remarks,
                                              @RequestParam(value = "closedReason", required = false) String closedReason,
@@ -531,6 +532,14 @@ public class ServiceOrderController extends BaseController {
                 return new Response<Integer>(1, "仅限顾问和超级管理员能创建服务订单.", 0);
             if (linkedAdviserId != null)
                 adviserId = linkedAdviserId.toString();
+            if (recommendAdviserId != null && recommendAdviserId == 0)
+                recommendAdviserId = null;
+            if (recommendAdviserId != null) {
+                if (recommendAdviserId == StringUtil.toInt(adviserId))
+                    return new Response<>(1, "推荐顾问不能与订单顾问相同，请重新选择。", 0);
+                if (recommendAdviserId < 0 || adviserDAO.getAdviserById(recommendAdviserId) == null)
+                    return new Response<>(1, "推荐顾问不存在，请检查recommendAdviserId。", 0);
+            }
             if ("SIV".equalsIgnoreCase(type) || "NSV".equalsIgnoreCase(type)) {
                 if (isPay.equalsIgnoreCase("false")) {
                     return new Response<Integer>(1, "打包签证及雇主担保不能选择未支付，请核实.", 0);
@@ -551,6 +560,7 @@ public class ServiceOrderController extends BaseController {
                 }
             }
             ServiceOrderDTO serviceOrderDto = new ServiceOrderDTO();
+            serviceOrderDto.setRecommendAdviserId(recommendAdviserId);
             if (assessmentInstitution != null)
                 serviceOrderDto.setAssessmentInstitution(assessmentInstitution.trim());
             serviceOrderDto.setCode(UUID.randomUUID().toString());
@@ -1792,14 +1802,8 @@ public class ServiceOrderController extends BaseController {
                 if (officialId != null &&!String.valueOf(officialId1).equals(officialId)) {
                     int v = cloudDiskService.updateofficialId(officialId1,Integer.valueOf(officialId));
                 }
-                if ("OVST".equalsIgnoreCase(serviceOrderDto.getType())) {
-                    // 如果留学订单有佣金订单同步更改
-                    CommissionOrderDTO commissionOrderByServiceOrderId = commissionOrderService.getCommissionOrderByServiceOrderId(serviceOrderDto.getId());
-                    if (commissionOrderByServiceOrderId != null) {
-                        commissionOrderByServiceOrderId.setCourseId(serviceOrderDto.getCourseId());
-                        commissionOrderByServiceOrderId.setSchoolInstitutionLocationId(serviceOrderDto.getSchoolInstitutionLocationId());
-                        commissionOrderService.updateCommissionOrder(commissionOrderByServiceOrderId);
-                    }
+                if ("OVST".equalsIgnoreCase(serviceOrderDto.getType()) && (courseId != null || schoolInstitutionLocationId != null)) {
+                    commissionOrderService.updateCourseForService(serviceOrderDto.getId(), courseId, schoolInstitutionLocationId);
                 }
                 ApplicantDTO applicantDto = serviceOrderDto.getApplicant();
                 if (applicantDto != null && applicantBirthday != null) {
@@ -5135,11 +5139,7 @@ public class ServiceOrderController extends BaseController {
                         return new Response<Integer>(1, "修改失败.", null);
                 } else if (serviceOrderDto.getCourseId() > 0) {
                     orderDto.setCourseId(serviceOrderDto.getCourseId());
-                    CommissionOrderListDTO commissionOrderById = commissionOrderService.getCommissionOrderById(orderDto.getId());
-                    if (commissionOrderById != null) {
-                        commissionOrderById.setCourseId(serviceOrderDto.getCourseId());
-                        commissionOrderService.updateCommissionOrderByServiceOrderId(commissionOrderById);
-                    }
+                    commissionOrderService.updateCourseForService(orderDto.getId(), serviceOrderDto.getCourseId(), null);
                     if (serviceOrderService.updateServiceOrder(orderDto) > 0)
                         return new Response<>(0, "修改成功", null);
                     else

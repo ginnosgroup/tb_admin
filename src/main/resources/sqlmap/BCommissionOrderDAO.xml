@@ -3,6 +3,70 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="org.zhinanzhen.b.dao.CommissionOrderDAO">
 
+    <!-- The 70% row receives the remainder after rounding the 30% row to cents. -->
+    <sql id="performanceShare">
+        CASE ${ratio} WHEN 0.30 THEN ROUND(ROUND(CAST(${total} AS DECIMAL(30,10)), 2) * 0.30, 2)
+             WHEN 0.70 THEN ROUND(CAST(${total} AS DECIMAL(30,10)), 2) - ROUND(ROUND(CAST(${total} AS DECIMAL(30,10)), 2) * 0.30, 2)
+             ELSE CAST(${total} AS DECIMAL(30,10)) END
+    </sql>
+
+    <select id="lockServiceOrder" resultType="int">
+        SELECT id FROM b_service_order WHERE id = #{serviceOrderId} FOR UPDATE
+    </select>
+
+    <select id="findConflictingInstallment" resultType="int">
+        SELECT id FROM b_commission_order WHERE service_order_id = #{serviceOrderId}
+          AND (code IS NULL OR code != #{code} OR installment_num = #{installmentNum})
+        LIMIT 1 FOR UPDATE
+    </select>
+
+    <select id="getInstallmentReceipt" resultType="double">
+        SELECT ROUND(co.amount + COALESCE(other.amount, 0), 2)
+        FROM b_commission_order co LEFT JOIN b_commission_order other
+          ON co.performance_ratio &lt; 1 AND other.service_order_id = co.service_order_id
+          AND other.installment_num = co.installment_num AND other.code = co.code
+          AND other.referral_share != co.referral_share
+        WHERE co.id = #{id}
+    </select>
+
+    <update id="updateCourseForService">
+        UPDATE b_commission_order SET gmt_modify = NOW()
+        <if test="courseId != null and courseId > 0">, course_id = #{courseId}</if>
+        <if test="locationId != null and locationId > 0">, school_institution_location_id = #{locationId}</if>
+        WHERE service_order_id = #{serviceOrderId}
+    </update>
+
+    <select id="getOtherShare" resultType="org.zhinanzhen.b.dao.pojo.CommissionOrderDO">
+        SELECT id, per_amount AS perAmount, amount, sure_expect_amount AS sureExpectAmount, bonus, adviser_id AS adviserId,
+               performance_ratio AS performanceRatio, referral_share AS referralShare
+        FROM b_commission_order
+        WHERE service_order_id = #{order.serviceOrderId} AND code = #{order.code}
+          AND installment_num = #{order.installmentNum} AND referral_share != #{order.referralShare}
+    </select>
+
+    <update id="updateCounterpartAmounts">
+        UPDATE b_commission_order SET gmt_modify = NOW()
+        <if test="perAmount != null">, per_amount = #{perAmount}</if>
+        <if test="amount != null">, amount = #{amount}</if>
+        <if test="discount != null">, discount = #{discount}</if>
+        <if test="sureExpectAmount != null">, sure_expect_amount = #{sureExpectAmount}</if>
+        <if test="schoolPaymentAmount != null">, school_payment_amount = #{schoolPaymentAmount}</if>
+        <if test="bonus != null">, bonus = #{bonus}</if>
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateSchoolShares">
+        UPDATE b_commission_order
+        SET commission = <include refid="performanceShare"><property name="total" value="#{commission}"/><property name="ratio" value="performance_ratio"/></include>,
+            expect_amount = <include refid="performanceShare"><property name="total" value="#{expectAmount}"/><property name="ratio" value="performance_ratio"/></include>,
+            gst = <include refid="performanceShare"><property name="total" value="#{gst}"/><property name="ratio" value="performance_ratio"/></include>,
+            deduct_gst = <include refid="performanceShare"><property name="total" value="#{deductGst}"/><property name="ratio" value="performance_ratio"/></include>,
+            bonus = CASE WHEN commission_state = 'YJY' THEN bonus ELSE <include refid="performanceShare"><property name="total" value="#{bonus}"/><property name="ratio" value="performance_ratio"/></include> END,
+            gmt_modify = NOW()
+        WHERE service_order_id = #{serviceOrderId} AND code = #{code} AND installment_num = #{installmentNum}
+          AND performance_ratio IN (0.70, 0.30)
+    </update>
+
     <insert id="addCommissionOrder" parameterType="org.zhinanzhen.b.dao.pojo.CommissionOrderDO" useGeneratedKeys="true"
             keyProperty="id">
         INSERT
@@ -22,6 +86,8 @@
                 student_code,
                 user_id,
                 adviser_id,
+                performance_ratio,
+                referral_share,
                 official_id,
                 is_studying,
                 installment_num,
@@ -77,6 +143,8 @@
                 #{studentCode},
                 #{userId},
                 #{adviserId},
+                #{performanceRatio},
+                #{referralShare},
                 #{officialId},
                 #{isStudying},
                 #{installmentNum},
@@ -136,6 +204,8 @@
                 student_code,
                 user_id,
                 adviser_id,
+                performance_ratio,
+                referral_share,
                 official_id,
                 is_studying,
                 installment_num,
@@ -176,9 +246,9 @@
                 now(),
                 code,
                 service_order_id,
-                state,
-                commission_state,
-                kj_approval_date,
+                'PENDING',
+                IF(performance_ratio &lt; 1, IF(is_settle, 'DJY', 'DZY'), commission_state),
+                NULL,
                 is_settle,
                 is_deposit_user,
                 school_id,
@@ -187,18 +257,20 @@
                 student_code,
                 user_id,
                 adviser_id,
+                performance_ratio,
+                referral_share,
                 official_id,
                 is_studying,
                 installment_num+1,
                 installment,
                 installment_due_date,
-                payment_voucher_image_url_1,
-                payment_voucher_image_url_2,
-                payment_voucher_image_url_3,
-                payment_voucher_image_url_4,
-                payment_voucher_image_url_5,
-                school_payment_amount,
-                school_payment_date,
+                IF(performance_ratio &lt; 1, NULL, payment_voucher_image_url_1),
+                IF(performance_ratio &lt; 1, NULL, payment_voucher_image_url_2),
+                IF(performance_ratio &lt; 1, NULL, payment_voucher_image_url_3),
+                IF(performance_ratio &lt; 1, NULL, payment_voucher_image_url_4),
+                IF(performance_ratio &lt; 1, NULL, payment_voucher_image_url_5),
+                IF(performance_ratio &lt; 1, NULL, school_payment_amount),
+                IF(performance_ratio &lt; 1, NULL, school_payment_date),
                 NULL,
                 start_date,
                 end_date,
@@ -206,23 +278,23 @@
                 tuition_fee,
                 per_term_tuition_fee,
                 receive_type_id,
-                receive_date,
+                IF(performance_ratio &lt; 1, NULL, receive_date),
                 per_amount,
                 amount,
                 expect_amount,
-                sure_expect_amount,
+                IF(performance_ratio &lt; 1, 0, sure_expect_amount),
                 currency,
                 exchange_rate,
                 discount,
                 gst,
                 deduct_gst,
                 bonus,
-                bonus_date,
-                zy_date,
+                IF(performance_ratio &lt; 1, NULL, bonus_date),
+                IF(performance_ratio &lt; 1, NULL, zy_date),
                 remarks,
                 refuse_reason,
-                is_close,
-                verify_code
+                IF(performance_ratio &lt; 1, 0, is_close),
+                NULL
 			FROM b_commission_order WHERE installment_num =(SELECT MAX(installment_num)
 			FROM b_commission_order WHERE service_order_id =#{id}) AND service_order_id=#{id}
     </insert>
@@ -258,7 +330,7 @@
             , student_code = #{studentCode}
         </if>
         <if test='adviserId != null and adviserId > 0'>
-            , adviser_id = #{adviserId}
+            , adviser_id = IF(performance_ratio = 1, #{adviserId}, adviser_id)
         </if>
         <if test='officialId != null and officialId > 0'>
             , official_id = #{officialId}
@@ -284,14 +356,14 @@
         <if test='paymentVoucherImageUrl5 != null'>
             , payment_voucher_image_url_5 = #{paymentVoucherImageUrl5}
         </if>
-        <if test='schoolPaymentAmount != null and schoolPaymentAmount != ""'>
+        <if test='performanceRatio &lt; 1 or (schoolPaymentAmount != null and schoolPaymentAmount != "")'>
             , school_payment_amount = #{schoolPaymentAmount}
         </if>
         <if test='schoolPaymentDate != null'>
             , school_payment_date = #{schoolPaymentDate}
         </if>
         <if test='invoiceNumber != null'>
-            , invoice_number = #{invoiceNumber}
+            , invoice_number = IF(referral_share, NULL, #{invoiceNumber})
         </if>
         <if test='startDate != null'>
             , start_date = #{startDate}
@@ -314,16 +386,16 @@
         <if test='receiveDate != null'>
             , receive_date = #{receiveDate}
         </if>
-        <if test='perAmount != null and perAmount > 0'>
+        <if test='performanceRatio &lt; 1 or (perAmount != null and perAmount > 0)'>
             , per_amount = #{perAmount}
         </if>
-        <if test='amount != null and amount > 0'>
+        <if test='performanceRatio &lt; 1 or (amount != null and amount > 0)'>
             , amount = #{amount}
         </if>
         <if test='expectAmount != null and expectAmount > 0'>
             , expect_amount = #{expectAmount}
         </if>
-        <if test='sureExpectAmount != null and sureExpectAmount != ""'>
+        <if test='performanceRatio &lt; 1 or (sureExpectAmount != null and sureExpectAmount != "")'>
             , sure_expect_amount = #{sureExpectAmount}
         </if>
         <if test='currency != null and currency != ""'>
@@ -332,7 +404,7 @@
         <if test='exchangeRate != null and exchangeRate != ""'>
             , exchange_rate = #{exchangeRate}
         </if>
-        <if test='discount != null and discount > 0'>
+        <if test='performanceRatio &lt; 1 or (discount != null and discount > 0)'>
             , discount = #{discount}
         </if>
         <if test='gst != null and gst > 0'>
@@ -341,7 +413,7 @@
         <if test='deductGst != null and deductGst > 0'>
             , deduct_gst = #{deductGst}
         </if>
-        <if test='bonus != null and bonus > 0'>
+        <if test='performanceRatio &lt; 1 or (bonus != null and bonus > 0)'>
             , bonus = #{bonus}
         </if>
         <if test='bonusDate != null'>
@@ -363,7 +435,7 @@
             , refuse_reason = #{refuseReason}
         </if>
         <if test='verifyCode != null and verifyCode != ""'>
-            , verify_code = #{verifyCode}
+            , verify_code = IF(referral_share, NULL, #{verifyCode})
         </if>
         <if test='bankDate != null '>
             , bank_date = #{bankDate}
@@ -458,7 +530,7 @@
     <select id="countCommissionOrderBySchoolId" resultType="java.lang.Integer">
         SELECT count(*)
         FROM b_commission_order
-        WHERE school_id = #{schoolId};
+        WHERE referral_share = 0 AND school_id = #{schoolId};
     </select>
 
     <select id="countCommissionOrderByServiceOrderIdAndExcludeCode" resultType="java.lang.Integer">
@@ -488,6 +560,7 @@
         co.student_code AS studentCode,
         co.user_id AS userId,
         co.adviser_id AS adviserId,
+        co.performance_ratio AS performanceRatio, co.referral_share AS referralShare,
         co.official_id AS officialId,
         co.is_studying AS isStudying,
         co.installment_num AS installmentNum,
@@ -631,6 +704,7 @@
             student_code AS studentCode,
             user_id AS userId,
             adviser_id AS adviserId,
+            performance_ratio AS performanceRatio, referral_share AS referralShare,
             official_id AS officialId,
             is_studying AS isStudying,
             installment_num AS installmentNum,
@@ -691,6 +765,7 @@
             student_code AS studentCode,
             user_id AS userId,
             adviser_id AS adviserId,
+            performance_ratio AS performanceRatio, referral_share AS referralShare,
             official_id AS officialId,
             is_studying AS isStudying,
             installment_num AS installmentNum,
@@ -751,6 +826,7 @@
             student_code AS studentCode,
             user_id AS userId,
             adviser_id AS adviserId,
+            performance_ratio AS performanceRatio, referral_share AS referralShare,
             official_id AS officialId,
             is_studying AS isStudying,
             installment_num AS installmentNum,
@@ -811,6 +887,7 @@
         co.student_code AS studentCode,
         co.user_id AS userId,
         co.adviser_id AS adviserId,
+        co.performance_ratio AS performanceRatio, co.referral_share AS referralShare,
         co.official_id AS officialId,
         co.is_studying AS isStudying,
         co.installment_num AS installmentNum,
@@ -832,15 +909,15 @@
         co.receive_type_id AS receiveTypeId,
         co.receive_date AS receiveDate,
         co.per_amount AS perAmount,
-        co.amount,
+        co.amount + COALESCE(referral.amount, 0) AS amount,
         co.expect_amount AS expectAmount,
-        co.sure_expect_amount AS sureExpectAmount,
+        co.sure_expect_amount + COALESCE(referral.sure_expect_amount, 0) AS sureExpectAmount,
         co.currency,
         co.exchange_rate AS exchangeRate,
         co.discount,
         co.gst,
         co.deduct_gst AS deductGst,
-        co.bonus,
+        co.bonus + COALESCE(referral.bonus, 0) AS bonus,
         co.bonus_date AS bonusDate,
         co.zy_date AS zyDate,
         co.bank_check AS bankCheck,
@@ -857,8 +934,11 @@
         so.service_id AS serviceId,
         so.institution_trading_name AS institutionTradingName,
         so.applicant_id AS applicantId
-        FROM b_commission_order co, b_service_order so, b_school bs, tb_user tbu
-        WHERE co.service_order_id = so.id AND co.school_id = bs.id AND co.user_id = tbu.id
+        FROM b_commission_order co
+        LEFT JOIN b_commission_order referral ON co.performance_ratio &lt; 1
+            AND referral.service_order_id = co.service_order_id AND referral.code = co.code
+            AND referral.installment_num = co.installment_num AND referral.referral_share = 1, b_service_order so, b_school bs, tb_user tbu
+        WHERE co.referral_share = 0 AND co.service_order_id = so.id AND co.school_id = bs.id AND co.user_id = tbu.id
         <if test='startDate != null and endDate != null'>
             <![CDATA[ AND co.gmt_create > #{startDate} AND co.gmt_create < #{endDate} ]]>
         </if>
@@ -885,6 +965,7 @@
         co.student_code AS studentCode,
         co.user_id AS userId,
         co.adviser_id AS adviserId,
+        co.performance_ratio AS performanceRatio, co.referral_share AS referralShare,
         co.official_id AS officialId,
         co.is_studying AS isStudying,
         co.installment_num AS installmentNum,
@@ -963,6 +1044,7 @@
         co.student_code AS studentCode,
         co.user_id AS userId,
         co.adviser_id AS adviserId,
+        co.performance_ratio AS performanceRatio, co.referral_share AS referralShare,
         co.official_id AS officialId,
         co.is_studying AS isStudying,
         co.installment_num AS installmentNum,
@@ -1117,6 +1199,7 @@
             co.student_code AS studentCode,
             co.user_id AS userId,
             co.adviser_id AS adviserId,
+            co.performance_ratio AS performanceRatio, co.referral_share AS referralShare,
             co.official_id AS officialId,
             co.is_studying AS isStudying,
             co.installment_num AS installmentNum,
@@ -1182,6 +1265,7 @@
             co.student_code AS studentCode,
             co.user_id AS userId,
             co.adviser_id AS adviserId,
+            co.performance_ratio AS performanceRatio, co.referral_share AS referralShare,
             co.official_id AS officialId,
             co.is_studying AS isStudying,
             co.installment_num AS installmentNum,
@@ -1226,6 +1310,7 @@
         <when test="adviserId!=0">
         and  co.adviser_id=#{adviserId, jdbcType=INTEGER};
         </when>
+        <otherwise>AND co.referral_share = 0</otherwise>
         </choose>
 
     </select>
@@ -1248,6 +1333,7 @@
             co.student_code AS studentCode,
             co.user_id AS userId,
             co.adviser_id AS adviserId,
+            co.performance_ratio AS performanceRatio, co.referral_share AS referralShare,
             co.official_id AS officialId,
             co.is_studying AS isStudying,
             co.installment_num AS installmentNum,
@@ -1316,6 +1402,7 @@
             co.student_code AS studentCode,
             co.user_id AS userId,
             co.adviser_id AS adviserId,
+            co.performance_ratio AS performanceRatio, co.referral_share AS referralShare,
             co.official_id AS officialId,
             co.is_studying AS isStudying,
             co.installment_num AS installmentNum,
@@ -1363,14 +1450,14 @@
             so.institution_trading_name AS institutionTradingName,
             so.applicant_id AS applicantId
         FROM b_commission_order co, b_service_order so, tb_user u
-        WHERE co.service_order_id = so.id AND co.user_id = u.id
+        WHERE co.referral_share = 0 AND co.service_order_id = so.id AND co.user_id = u.id
             AND co.installment_num = 1 AND co.service_order_id = #{serviceOrderId, jdbcType=INTEGER};
     </select>
 
     <select id="sumTuitionFeeBySchoolId" resultType="java.lang.Double">
         SELECT sum(tuition_fee)
         FROM b_commission_order
-        WHERE school_id = #{schoolId};
+        WHERE referral_share = 0 AND school_id = #{schoolId};
     </select>
 
     <delete id="deleteCommissionOrderById" parameterType="java.lang.Integer">
@@ -1403,6 +1490,7 @@
             student_code AS studentCode,
             user_id AS userId,
             adviser_id AS adviserId,
+            performance_ratio AS performanceRatio, referral_share AS referralShare,
             official_id AS officialId,
             is_studying AS isStudying,
             installment_num AS installmentNum,
@@ -1476,6 +1564,7 @@
             co.student_code AS studentCode,
             co.user_id AS userId,
             co.adviser_id AS adviserId,
+            co.performance_ratio AS performanceRatio, co.referral_share AS referralShare,
             co.official_id AS officialId,
             co.is_studying AS isStudying,
             co.installment_num AS installmentNum,
@@ -1559,7 +1648,7 @@
             , student_code = #{studentCode}
         </if>
         <if test='adviserId != null and adviserId > 0'>
-            , adviser_id = #{adviserId}
+            , adviser_id = IF(performance_ratio = 1, #{adviserId}, adviser_id)
         </if>
         <if test='officialId != null and officialId > 0'>
             , official_id = #{officialId}
@@ -1586,13 +1675,13 @@
             , payment_voucher_image_url_5 = #{paymentVoucherImageUrl5}
         </if>
         <if test='schoolPaymentAmount != null and schoolPaymentAmount != ""'>
-            , school_payment_amount = #{schoolPaymentAmount}
+            , school_payment_amount = IF(performance_ratio = 1, #{schoolPaymentAmount}, school_payment_amount)
         </if>
         <if test='schoolPaymentDate != null'>
             , school_payment_date = #{schoolPaymentDate}
         </if>
         <if test='invoiceNumber != null'>
-            , invoice_number = #{invoiceNumber}
+            , invoice_number = IF(referral_share, NULL, #{invoiceNumber})
         </if>
         <if test='startDate != null'>
             , start_date = #{startDate}
@@ -1601,7 +1690,7 @@
             , end_date = #{endDate}
         </if>
         <if test='commission != null and commission != ""'>
-            , commission = #{commission}
+            , commission = IF(performance_ratio = 1, #{commission}, commission)
         </if>
         <if test='tuitionFee != null and tuitionFee != ""'>
             , tuition_fee = #{tuitionFee}
@@ -1616,28 +1705,28 @@
             , receive_date = #{receiveDate}
         </if>
         <if test='perAmount != null and perAmount > 0'>
-            , per_amount = #{perAmount}
+            , per_amount = <include refid="performanceShare"><property name="total" value="#{perAmount}"/><property name="ratio" value="performance_ratio"/></include>
         </if>
         <if test='amount != null and amount > 0'>
-            , amount = #{amount}
+            , amount = <include refid="performanceShare"><property name="total" value="#{amount}"/><property name="ratio" value="performance_ratio"/></include>
         </if>
         <if test='expectAmount != null and expectAmount > 0'>
-            , expect_amount = #{expectAmount}
+            , expect_amount = IF(performance_ratio = 1, #{expectAmount}, expect_amount)
         </if>
         <if test='sureExpectAmount != null and sureExpectAmount != ""'>
-            , sure_expect_amount = #{sureExpectAmount}
+            , sure_expect_amount = IF(performance_ratio = 1, #{sureExpectAmount}, sure_expect_amount)
         </if>
         <if test='discount != null and discount > 0'>
-            , discount = #{discount}
+            , discount = <include refid="performanceShare"><property name="total" value="#{discount}"/><property name="ratio" value="performance_ratio"/></include>
         </if>
         <if test='gst != null and gst > 0'>
-            , gst = #{gst}
+            , gst = IF(performance_ratio = 1, #{gst}, gst)
         </if>
         <if test='deductGst != null and deductGst > 0'>
-            , deduct_gst = #{deductGst}
+            , deduct_gst = IF(performance_ratio = 1, #{deductGst}, deduct_gst)
         </if>
         <if test='bonus != null and bonus > 0'>
-            , bonus = #{bonus}
+            , bonus = IF(performance_ratio = 1, #{bonus}, bonus)
         </if>
         <if test='bonusDate != null'>
             , bonus_date = #{bonusDate}
@@ -1658,7 +1747,7 @@
             , refuse_reason = #{refuseReason}
         </if>
         <if test='verifyCode != null and verifyCode != ""'>
-            , verify_code = #{verifyCode}
+            , verify_code = IF(referral_share, NULL, #{verifyCode})
         </if>
         <if test='bankDate != null '>
             , bank_date = #{bankDate}
@@ -1683,6 +1772,7 @@
         co.student_code AS studentCode,
         co.user_id AS userId,
         co.adviser_id AS adviserId,
+        co.performance_ratio AS performanceRatio, co.referral_share AS referralShare,
         co.official_id AS officialId,
         co.is_studying AS isStudying,
         co.installment_num AS installmentNum,
@@ -1704,15 +1794,15 @@
         co.receive_type_id AS receiveTypeId,
         co.receive_date AS receiveDate,
         co.per_amount AS perAmount,
-        co.amount,
+        co.amount + COALESCE(referral.amount, 0) AS amount,
         co.expect_amount AS expectAmount,
-        co.sure_expect_amount AS sureExpectAmount,
+        co.sure_expect_amount + COALESCE(referral.sure_expect_amount, 0) AS sureExpectAmount,
         co.currency,
         co.exchange_rate AS exchangeRate,
         co.discount,
         co.gst,
         co.deduct_gst AS deductGst,
-        co.bonus,
+        co.bonus + COALESCE(referral.bonus, 0) AS bonus,
         co.bonus_date AS bonusDate,
         co.zy_date AS zyDate,
         co.bank_check AS bankCheck,
@@ -1729,8 +1819,11 @@
         so.service_id AS serviceId,
         so.institution_trading_name AS institutionTradingName,
         so.applicant_id AS applicantId
-        FROM b_commission_order co, b_service_order so, b_school_course bsc, tb_user tbu
-        WHERE co.service_order_id = so.id AND co.course_id = bsc.id AND co.user_id = tbu.id AND co.course_id IS NOT NULL
+        FROM b_commission_order co
+        LEFT JOIN b_commission_order referral ON co.performance_ratio &lt; 1
+            AND referral.service_order_id = co.service_order_id AND referral.code = co.code
+            AND referral.installment_num = co.installment_num AND referral.referral_share = 1, b_service_order so, b_school_course bsc, tb_user tbu
+        WHERE co.referral_share = 0 AND co.service_order_id = so.id AND co.course_id = bsc.id AND co.user_id = tbu.id AND co.course_id IS NOT NULL
         <if test='startDate != null and endDate != null'>
             <![CDATA[ AND co.gmt_create > #{startDate} AND co.gmt_create < #{endDate} ]]>
         </if>
@@ -1764,6 +1857,7 @@
             co.student_code AS studentCode,
             co.user_id AS userId,
             co.adviser_id AS adviserId,
+            co.performance_ratio AS performanceRatio, co.referral_share AS referralShare,
             co.official_id AS officialId,
             co.is_studying AS isStudying,
             co.installment_num AS installmentNum,
@@ -1802,7 +1896,7 @@
             co.bank_date AS bankDate,
             co.is_close AS isClose,
             co.invoice_create AS invoiceCreate
-            FROM b_commission_order co WHERE co.service_order_id=#{id, jdbcType=INTEGER} AND co.installment_num=#{installmentNum, jdbcType=INTEGER}
+            FROM b_commission_order co WHERE co.referral_share = 0 AND co.service_order_id=#{id, jdbcType=INTEGER} AND co.installment_num=#{installmentNum, jdbcType=INTEGER}
     </select>
     <select id="listCommissionOrderReportSubtractGst"
             resultType="org.zhinanzhen.b.dao.pojo.CommissionOrderReportDO">
@@ -1878,13 +1972,27 @@
         co.adviser_id
         ORDER BY co.gmt_create DESC;
     </select>
-    <update id="confirm" parameterType="java.lang.Integer">
-        UPDATE b_commission_order co, b_invoice_school_description isd
+    <select id="getInvoiceOwnerId" resultType="int">
+        SELECT owner.id FROM b_commission_order referral
+        JOIN b_commission_order owner ON owner.service_order_id = referral.service_order_id
+          AND owner.code = referral.code AND owner.installment_num = referral.installment_num
+          AND owner.referral_share = 0
+        WHERE referral.id = #{id} AND referral.referral_share = 1
+    </select>
+
+    <update id="confirm">
+        UPDATE b_commission_order co
+        JOIN b_commission_order owner ON owner.id = #{id} AND owner.referral_share = 0
+            AND (co.id = owner.id OR (co.referral_share = 1 AND co.service_order_id = owner.service_order_id
+                AND co.installment_num = owner.installment_num AND co.code = owner.code))
+        JOIN (SELECT commission_order_id, SUM(commission) AS commission
+              FROM b_invoice_school_description WHERE invoice_no = #{invoiceNo} AND commission_order_id = #{id}
+              GROUP BY commission_order_id) isd ON isd.commission_order_id = owner.id
         SET
             co.gmt_modify = now(),
             co.school_payment_date = now(),
-            co.school_payment_amount = isd.commission,
+            co.school_payment_amount = <include refid="performanceShare"><property name="total" value="isd.commission"/><property name="ratio" value="co.performance_ratio"/></include>,
             co.commission_state = 'YZY'
-        WHERE co.id = #{id, jdbcType=INTEGER} AND isd.commission_order_id = co.id AND co.commission_state = 'DZY'
+        WHERE co.commission_state = 'DZY'
     </update>
 </mapper>

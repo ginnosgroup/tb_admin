@@ -1,5 +1,7 @@
 package org.zhinanzhen.b.controller;
 
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
@@ -132,6 +134,7 @@ public class CommissionOrderController extends BaseCommissionOrderController {
 
 	@RequestMapping(value = "/add", method = RequestMethod.POST)
 	@ResponseBody
+	@Transactional(rollbackFor = Exception.class)
 	public Response<List<CommissionOrderDTO>> add(@RequestParam(value = "serviceOrderId") Integer serviceOrderId,
 			@RequestParam(value = "state", required = false) String state,
 			@RequestParam(value = "isSettle") Boolean isSettle,
@@ -243,7 +246,8 @@ public class CommissionOrderController extends BaseCommissionOrderController {
 			commissionOrderDto.setSchoolInstitutionLocationId(schoolInstitutionLocationId == null ? 0 : schoolInstitutionLocationId);
 			commissionOrderDto.setStudentCode(studentCode);
 			commissionOrderDto.setUserId(userId);
-			commissionOrderDto.setAdviserId(adviserId);
+			commissionOrderDto.setAdviserId(serviceOrderDto.getRecommendAdviserId() != null
+                    && serviceOrderDto.getRecommendAdviserId() > 0 ? serviceOrderDto.getAdviserId() : adviserId);
 			commissionOrderDto.setOfficialId(officialId);
 			commissionOrderDto.setStudying(isStudying);
 			commissionOrderDto.setInstallment(installment);
@@ -459,45 +463,42 @@ public class CommissionOrderController extends BaseCommissionOrderController {
 					commissionOrderDto.setPaymentVoucherImageUrl5(null);
 					commissionOrderDto.setInvoiceNumber(null);
 				}
-				int id = commissionOrderService.addCommissionOrder(commissionOrderDto);
-				if (id > 0) {
-					serviceOrderDto.setSubmitted(true);
-					userService.updateDOB(new Date(Long.parseLong(dob)), userId);
-					serviceOrderService.updateServiceOrder(serviceOrderDto); // 同时更改服务订单状态
-					ApplicantDTO applicantDto = serviceOrderDto.getApplicant();
-					if (applicantDto != null && applicantBirthday != null) {
-						applicantDto.setBirthday(new Date(Long.parseLong(applicantBirthday)));
-						if (applicantService.update(applicantDto) <= 0)
-							msg += "申请人生日修改失败! (serviceOrderId:" + serviceOrderDto.getId() + ", applicantId:"
-									+ applicantDto.getId() + ", applicantBirthday:" + applicantDto.getBirthday() + ");";
-						else
-							msg += "申请人生日修改成功. (serviceOrderId:" + serviceOrderDto.getId() + ", applicantId:"
-									+ applicantDto.getId() + ", applicantBirthday:" + applicantDto.getBirthday() + ");";
-					}
-					commissionOrderDtoList.add(commissionOrderDto);
-					CommissionOrderListDTO commissionOrderListDto = commissionOrderService.getCommissionOrderById(id);
-					if (isSettle){
-
-					}
-					int i = 0;
-					if (commissionOrderListDto.getSchoolId() > 0)
-						i = schoolService.updateSchoolSetting(commissionOrderListDto); // 根据学校设置更新佣金值
+				List<CommissionOrderDTO> records = commissionOrderService.addCommissionOrder(
+						commissionOrderDto, serviceOrderDto.getRecommendAdviserId());
+				int id = records.get(0).getId();
+				serviceOrderDto.setSubmitted(true);
+				userService.updateDOB(new Date(Long.parseLong(dob)), userId);
+				serviceOrderService.updateServiceOrder(serviceOrderDto); // 同时更改服务订单状态
+				ApplicantDTO applicantDto = serviceOrderDto.getApplicant();
+				if (applicantDto != null && applicantBirthday != null) {
+					applicantDto.setBirthday(new Date(Long.parseLong(applicantBirthday)));
+					if (applicantService.update(applicantDto) <= 0)
+						msg += "申请人生日修改失败! (serviceOrderId:" + serviceOrderDto.getId() + ", applicantId:"
+								+ applicantDto.getId() + ", applicantBirthday:" + applicantDto.getBirthday() + ");";
 					else
-						i = schoolInstitutionService.updateSchoolSetting(commissionOrderListDto);
-					if (i > 0) {
-					} else if (i == -1)
-						msg += id + "计算失败. (佣金记录不存在);";
-					else if (i == -2)
-						msg += id + "计算失败. (学校佣金设置不存在或不正确);";
-					else if (i == -3)
-						msg += id + "计算失败. (佣金办理时间不在设置合同时间范围内);";
-					else
-						msg += id + "计算失败. ;";
-				} else
-					msg += "佣金订单创建失败. (" + commissionOrderDto.toString() + ");";
+						msg += "申请人生日修改成功. (serviceOrderId:" + serviceOrderDto.getId() + ", applicantId:"
+								+ applicantDto.getId() + ", applicantBirthday:" + applicantDto.getBirthday() + ");";
+				}
+				commissionOrderDtoList.addAll(records);
+				CommissionOrderListDTO commissionOrderListDto = commissionOrderService.getCommissionOrderById(id);
+				int i = 0;
+				if (commissionOrderListDto.getSchoolId() > 0)
+					i = schoolService.updateSchoolSetting(commissionOrderListDto); // 根据学校设置更新佣金值
+				else
+					i = schoolInstitutionService.updateSchoolSetting(commissionOrderListDto);
+				if (i > 0) {
+				} else if (i == -1)
+					msg += id + "计算失败. (佣金记录不存在);";
+				else if (i == -2)
+					msg += id + "计算失败. (学校佣金设置不存在或不正确);";
+				else if (i == -3)
+					msg += id + "计算失败. (佣金办理时间不在设置合同时间范围内);";
+				else
+					msg += id + "计算失败. ;";
 			}
 			return new Response<List<CommissionOrderDTO>>(0, msg, commissionOrderDtoList);
 		} catch (ServiceException e) {
+			TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
 			return new Response<List<CommissionOrderDTO>>(e.getCode(), e.getMessage(), null);
 		}
 	}
@@ -626,11 +627,9 @@ public class CommissionOrderController extends BaseCommissionOrderController {
 			}
 			if (StringUtil.isNotEmpty(perAmount)) {
 				commissionOrderDto.setPerAmount(Double.parseDouble(perAmount));
-				serviceOrderDto.setPerAmount(Double.parseDouble(perAmount));
 			}
 			if (StringUtil.isNotEmpty(amount)) {
 				commissionOrderDto.setAmount(Double.parseDouble(amount));
-				serviceOrderDto.setAmount(Double.parseDouble(amount));
 			}
 			double _perAmount = commissionOrderListDto.getPerAmount();
 			if (commissionOrderDto.getPerAmount() > 0)
@@ -703,6 +702,14 @@ public class CommissionOrderController extends BaseCommissionOrderController {
 			if (commissionOrderService.updateCommissionOrder(commissionOrderDto) > 0) {
 				CommissionOrderListDTO _commissionOrderListDto = commissionOrderService
 						.getCommissionOrderById(commissionOrderDto.getId());
+				if (StringUtil.isNotEmpty(perAmount) || StringUtil.isNotEmpty(amount)) {
+                    CommissionOrderDTO other = _commissionOrderListDto.getPerformanceRatio() < 1
+                            ? commissionOrderService.getOtherShare(_commissionOrderListDto) : null;
+                    if (StringUtil.isNotEmpty(perAmount))
+                        serviceOrderDto.setPerAmount(_commissionOrderListDto.getPerAmount() + (other == null ? 0 : other.getPerAmount()));
+                    if (StringUtil.isNotEmpty(amount))
+                        serviceOrderDto.setAmount(_commissionOrderListDto.getAmount() + (other == null ? 0 : other.getAmount()));
+                }
 				serviceOrderDto.setReceivable(_commissionOrderListDto.getTotalPerAmount());
 				serviceOrderDto.setReceived(_commissionOrderListDto.getTotalAmount());
 				if (StringUtil.isNotEmpty(conCurrentCoe))
@@ -720,7 +727,8 @@ public class CommissionOrderController extends BaseCommissionOrderController {
 						msg += "申请人生日修改成功. (serviceOrderId:" + serviceOrderDto.getId() + ", applicantId:"
 								+ applicantDto.getId() + ", applicantBirthday:" + applicantDto.getBirthday() + ");";
 				}
-				userService.updateDOB(new Date(Long.parseLong(dob)), commissionOrderListDto.getUserId());
+				if (StringUtil.isNotEmpty(dob))
+					userService.updateDOB(new Date(Long.parseLong(dob)), commissionOrderListDto.getUserId());
 				int i = 0;
 				if (commissionOrderListDto.getCourseId() == 0)
 					i = schoolService.updateSchoolSetting(commissionOrderListDto); // 根据学校设置更新佣金值
@@ -892,7 +900,8 @@ public class CommissionOrderController extends BaseCommissionOrderController {
 			if (sureExpectAmount != null && sureExpectAmount > 0) {
 				CommissionOrderListDTO _commissionOrderListDto = commissionOrderService
 						.getCommissionOrderById(commissionOrderDto.getId());
-				int i = schoolService.updateSchoolSetting(_commissionOrderListDto); // 根据学校设置更新佣金值
+				int i = _commissionOrderListDto.getSchoolId() > 0 ? schoolService.updateSchoolSetting(_commissionOrderListDto)
+						: schoolInstitutionService.updateSchoolSetting(_commissionOrderListDto); // 根据学校设置更新佣金值
 				if (i > 0) {
 				} else if (i == -1)
 					msg += id + "计算失败. (佣金记录不存在);";
@@ -3221,7 +3230,8 @@ public class CommissionOrderController extends BaseCommissionOrderController {
 					//serviceOrderService.updateServiceOrder(serviceOrderDTO); // 同时更改服务订单状态
 					//commissionOrderDtoList.add(commissionOrderDto);
 					CommissionOrderListDTO commissionOrderListDto = commissionOrderService.getCommissionOrderById(id);
-					int i = schoolService.updateSchoolSetting(commissionOrderListDto); // 根据学校设置更新佣金值
+					int i = commissionOrderListDto.getSchoolId() > 0 ? schoolService.updateSchoolSetting(commissionOrderListDto)
+						: schoolInstitutionService.updateSchoolSetting(commissionOrderListDto); // 根据学校设置更新佣金值
 					if (i > 0) {
 					} else if (i == -1)
 						msg += id + "计算失败. (佣金记录不存在);";

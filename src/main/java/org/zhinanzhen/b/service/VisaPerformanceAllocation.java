@@ -26,18 +26,25 @@ public final class VisaPerformanceAllocation {
     private VisaPerformanceAllocation() {
     }
 
+    /** 签证与留学正式佣金共用的原顾问业绩比例。 */
+    public static double primaryRatio(int adviserId, Integer recommendAdviserId) {
+        if (recommendAdviserId == null || recommendAdviserId <= 0 || recommendAdviserId == adviserId)
+            return 1.00;
+        return SEVENTY_PERCENT_ADVISER_IDS.contains(adviserId) ? 0.70 : 0.30;
+    }
+
     public static List<VisaDTO> allocate(VisaDTO source, Integer recommendAdviserId) {
         VisaDTO primary = copy(source);
         primary.setPerformanceRatio(1.00);
         // 同一顾问只计一份完整业绩。
-        if (recommendAdviserId == null || recommendAdviserId == source.getAdviserId())
+        if (primaryRatio(source.getAdviserId(), recommendAdviserId) == 1.00)
             return Collections.singletonList(primary);
 
         VisaDTO recommended = copy(source);
         recommended.setAdviserId(recommendAdviserId);
         // 推荐顾问记录只承载业绩份额，银行对账 code 只保留在原顾问记录上。
         recommended.setVerifyCode(null);
-        boolean primaryHasSeventyPercent = SEVENTY_PERCENT_ADVISER_IDS.contains(source.getAdviserId());
+        boolean primaryHasSeventyPercent = primaryRatio(source.getAdviserId(), recommendAdviserId) == 0.70;
         primary.setPerformanceRatio(primaryHasSeventyPercent ? 0.70 : 0.30);
         recommended.setPerformanceRatio(primaryHasSeventyPercent ? 0.30 : 0.70);
         split(source.getReceivable(), primaryHasSeventyPercent, primary::setReceivable, recommended::setReceivable);
@@ -51,6 +58,15 @@ public final class VisaPerformanceAllocation {
         split(source.getDeductGst(), primaryHasSeventyPercent, primary::setDeductGst, recommended::setDeductGst);
         split(source.getBonus(), primaryHasSeventyPercent, primary::setBonus, recommended::setBonus);
         return Arrays.asList(primary, recommended);
+    }
+
+    /** 先将总额和30%份额舍入到分，70%份额承担尾差。 */
+    public static double share(double value, double ratio) {
+        BigDecimal total = BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP);
+        if (ratio == 1.00)
+            return total.doubleValue();
+        BigDecimal thirty = total.multiply(THIRTY_PERCENT_RATIO).setScale(2, RoundingMode.HALF_UP);
+        return (ratio == 0.30 ? thirty : total.subtract(thirty)).doubleValue();
     }
 
     /** 推荐顾问身份由关联顾问ID决定，与该条记录的30%或70%份额无关。 */
@@ -172,11 +188,7 @@ public final class VisaPerformanceAllocation {
 
     private static void split(double value, boolean primaryHasSeventyPercent,
                               DoubleConsumer primary, DoubleConsumer recommended) {
-        BigDecimal total = BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP);
-        // 先舍入30%份额，再用总额减去它得到70%，避免两份独立舍入造成分差。
-        BigDecimal thirtyPercentAmount = total.multiply(THIRTY_PERCENT_RATIO).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal primaryAmount = primaryHasSeventyPercent ? total.subtract(thirtyPercentAmount) : thirtyPercentAmount;
-        primary.accept(primaryAmount.doubleValue());
-        recommended.accept(total.subtract(primaryAmount).doubleValue());
+        primary.accept(share(value, primaryHasSeventyPercent ? 0.70 : 0.30));
+        recommended.accept(share(value, primaryHasSeventyPercent ? 0.30 : 0.70));
     }
 }

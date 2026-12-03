@@ -433,6 +433,13 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
             list = distinctList;
         }
         CommissionOrderListDO co = mapper.map(commissionOrderListDto,CommissionOrderListDO.class);
+        if (persistCommissionOrder && co.getPerformanceRatio() < 1) {
+            CommissionOrderDO counterpart = commissionOrderDao.getOtherShare(co);
+            if (counterpart == null)
+                throw new ServiceException("同一期留学佣金缺少顾问分成记录。");
+            co.setAmount(co.getAmount() + counterpart.getAmount());
+            co.setSureExpectAmount(co.getSureExpectAmount() + counterpart.getSureExpectAmount());
+        }
         if (type == 1){
             //schoolSetting1(providerId, courseLevel, courseId,level, startDate, endDate, parameters);
             schoolSetting1(co, schoolSettingNewDO, persistCommissionOrder);
@@ -689,7 +696,7 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
 						schoolSettingNewDO.getRegisterFee() != null ? schoolSettingNewDO.getRegisterFee().doubleValue()
 								: 0.00,
 						schoolSettingNewDO.getBookFee() != null ? schoolSettingNewDO.getBookFee().doubleValue() : 0.00);
-                commissionOrderDao.updateCommissionOrder(co);
+                saveSchoolCalculation(co);
             }
         }
     }
@@ -714,7 +721,7 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
 								: 0.00,
 						schoolSettingNewDO.getBookFee() != null ? schoolSettingNewDO.getBookFee().doubleValue() : 0.00);
 				if (persistCommissionOrder)
-					commissionOrderDao.updateCommissionOrder(co);
+					saveSchoolCalculation(co);
             }
         //}
     }
@@ -750,7 +757,7 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
                             System.out.println(co.getId() + "学校设置计算=本次收款金额[" + fee + "]*(设置比例[" + proportion + "]*0.01)+设置金额[" + _fee
                                     + "]=" + co.getCommission());
                             updateGST(co, registerFee, bookFee);
-                            commissionOrderDao.updateCommissionOrder(co);
+                            saveSchoolCalculation(co);
                         }
                     });
                     break;
@@ -802,7 +809,7 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
                                     schoolSettingNewDO.getBookFee() != null ? schoolSettingNewDO.getBookFee().doubleValue() : 0.00,
                                     installmentSettingAmount);
                             if (persistCommissionOrder)
-                                commissionOrderDao.updateCommissionOrder(co);
+                                saveSchoolCalculation(co);
 
                     //});
                     break;
@@ -833,7 +840,7 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
                             System.out.println(co.getId() + "学校设置计算=本次收款金额[" + fee + "]*(设置比例[" + proportion + "]*0.01)="
                                     + co.getCommission());
                             updateGST(co, registerFee, bookFee);
-                            commissionOrderDao.updateCommissionOrder(co);
+                            saveSchoolCalculation(co);
                         }
                     });
                     break;
@@ -874,7 +881,7 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
             								: 0.00,
             						schoolSettingNewDO.getBookFee() != null ? schoolSettingNewDO.getBookFee().doubleValue() : 0.00);
                             if (persistCommissionOrder)
-                                commissionOrderDao.updateCommissionOrder(co);
+                                saveSchoolCalculation(co);
                     //});
                     break;
                 }
@@ -897,9 +904,16 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
             if (schoolSettingNewDO == null || schoolSettingNewDO.getLevel() == level) {
                 calculateFixedPriceCommission(co, parameters);
                 updateGST(co, registerFee, bookFee, 0.00, true);
-                commissionOrderDao.updateCommissionOrder(co);
+                saveSchoolCalculation(co);
             }
         });
+    }
+
+    private void saveSchoolCalculation(CommissionOrderListDO order) {
+        if (order.getPerformanceRatio() < 1)
+            commissionOrderDao.updateSchoolShares(order);
+        else
+            commissionOrderDao.updateCommissionOrder(order);
     }
 
     private static boolean isFixedPriceSetting(int type) {
@@ -920,7 +934,7 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
                 schoolSettingNewDO.getBookFee() != null ? schoolSettingNewDO.getBookFee().doubleValue() : 0.00,
                 0.00, true);
         if (persistCommissionOrder)
-            commissionOrderDao.updateCommissionOrder(co);
+            saveSchoolCalculation(co);
     }
 
     private void calculateFixedPriceCommission(CommissionOrderListDO co, String parameters) {

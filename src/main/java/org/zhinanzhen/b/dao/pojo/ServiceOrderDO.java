@@ -9,6 +9,7 @@ import org.zhinanzhen.b.service.pojo.ServiceDTO;
 import lombok.Data;
 import org.zhinanzhen.tb.dao.pojo.AdviserDO;
 import org.zhinanzhen.tb.dao.pojo.UserDO;
+import org.zhinanzhen.tb.service.pojo.AdviserDTO;
 
 @Data
 public class ServiceOrderDO implements Serializable {
@@ -151,6 +152,8 @@ public class ServiceOrderDO implements Serializable {
 	private String adviserName;
 
 	private Integer recommendAdviserId;
+
+	private AdviserDTO recommendAdviser;
 
 	private int adviserId2;
 
