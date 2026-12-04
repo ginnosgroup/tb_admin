@@ -245,7 +245,7 @@ public class CommissionOrderServiceImpl extends BaseService implements Commissio
             if (sorter.getAdviserName() != null)
                 orderBy = StringUtil.merge("ORDER BY ", sorter.getOrderBy("a.name", sorter.getAdviserName()));
         }
-        List<CommissionOrderListDTO> commissionOrderListDtoList = new ArrayList<>();
+        List<CommissionOrderListDTO> commissionOrderListDtoList = Collections.synchronizedList(new ArrayList<>());
         List<CommissionOrderListDO> commissionOrderListDoList = new ArrayList<>();
         try {
             commissionOrderListDoList = commissionOrderDao.listCommissionOrder(id, regionIdList, maraId, adviserId,

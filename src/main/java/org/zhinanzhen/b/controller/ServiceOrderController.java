@@ -462,6 +462,10 @@ public class ServiceOrderController extends BaseController {
                                              @RequestParam(value = "maraId", required = false) String maraId,
                                              @RequestParam(value = "adviserId") String adviserId,
                                              @RequestParam(value = "recommendAdviserId", required = false) Integer recommendAdviserId,
+                                             @RequestParam(value = "recommendAdviserId2", required = false) Integer recommendAdviserId2,
+                                             @RequestParam(value = "recommendAdviserId3", required = false) Integer recommendAdviserId3,
+                                             @RequestParam(value = "recommendAdviserId4", required = false) Integer recommendAdviserId4,
+                                             @RequestParam(value = "recommendAdviserId5", required = false) Integer recommendAdviserId5,
                                              @RequestParam(value = "officialId", required = false) String officialId,
                                              @RequestParam(value = "remarks", required = false) String remarks,
                                              @RequestParam(value = "closedReason", required = false) String closedReason,
@@ -532,13 +536,20 @@ public class ServiceOrderController extends BaseController {
                 return new Response<Integer>(1, "仅限顾问和超级管理员能创建服务订单.", 0);
             if (linkedAdviserId != null)
                 adviserId = linkedAdviserId.toString();
-            if (recommendAdviserId != null && recommendAdviserId == 0)
-                recommendAdviserId = null;
-            if (recommendAdviserId != null) {
-                if (recommendAdviserId == StringUtil.toInt(adviserId))
+            Integer[] schoolRecommendAdviserIds = {recommendAdviserId, recommendAdviserId2,
+                    recommendAdviserId3, recommendAdviserId4, recommendAdviserId5};
+            for (int i = 0; i < schoolRecommendAdviserIds.length; i++) {
+                Integer schoolRecommendAdviserId = schoolRecommendAdviserIds[i];
+                if (schoolRecommendAdviserId == null || schoolRecommendAdviserId == 0) {
+                    schoolRecommendAdviserIds[i] = null;
+                    continue;
+                }
+                if (schoolRecommendAdviserId == StringUtil.toInt(adviserId))
                     return new Response<>(1, "推荐顾问不能与订单顾问相同，请重新选择。", 0);
-                if (recommendAdviserId < 0 || adviserDAO.getAdviserById(recommendAdviserId) == null)
-                    return new Response<>(1, "推荐顾问不存在，请检查recommendAdviserId。", 0);
+                if (schoolRecommendAdviserId < 0 || adviserDAO.getAdviserById(schoolRecommendAdviserId) == null) {
+                    String field = i == 0 ? "recommendAdviserId" : "recommendAdviserId" + (i + 1);
+                    return new Response<>(1, "推荐顾问不存在，请检查" + field + "。", 0);
+                }
             }
             if ("SIV".equalsIgnoreCase(type) || "NSV".equalsIgnoreCase(type)) {
                 if (isPay.equalsIgnoreCase("false")) {
@@ -560,7 +571,7 @@ public class ServiceOrderController extends BaseController {
                 }
             }
             ServiceOrderDTO serviceOrderDto = new ServiceOrderDTO();
-            serviceOrderDto.setRecommendAdviserId(recommendAdviserId);
+            serviceOrderDto.setRecommendAdviserId(schoolRecommendAdviserIds[0]);
             if (assessmentInstitution != null)
                 serviceOrderDto.setAssessmentInstitution(assessmentInstitution.trim());
             serviceOrderDto.setCode(UUID.randomUUID().toString());
@@ -942,6 +953,7 @@ public class ServiceOrderController extends BaseController {
                 }
                 if ("OVST".equalsIgnoreCase(type) && (schoolId2 != null && schoolId2 > 0) || (courseId2 != null
                         && courseId2 > 0 && schoolInstitutionLocationId2 != null && schoolInstitutionLocationId2 > 0)) {
+                    serviceOrderDto.setRecommendAdviserId(schoolRecommendAdviserIds[1]);
                     serviceOrderDto.setId(0);
                     serviceOrderDto.setApplicantParentId(serviceOrderId);
                     if (StringUtil.isNotEmpty(isCOE2)) {
@@ -995,6 +1007,7 @@ public class ServiceOrderController extends BaseController {
                 }
                 if ("OVST".equalsIgnoreCase(type) && (schoolId3 != null && schoolId3 > 0) || (courseId3 != null
                         && courseId3 > 0 && schoolInstitutionLocationId3 != null && schoolInstitutionLocationId3 > 0)) {
+                    serviceOrderDto.setRecommendAdviserId(schoolRecommendAdviserIds[2]);
                     serviceOrderDto.setId(0);
                     serviceOrderDto.setApplicantParentId(serviceOrderId);
                     if (StringUtil.isNotEmpty(isCOE3)) {
@@ -1047,6 +1060,7 @@ public class ServiceOrderController extends BaseController {
                 }
                 if ("OVST".equalsIgnoreCase(type) && (schoolId4 != null && schoolId4 > 0) || (courseId4 != null
                         && courseId4 > 0 && schoolInstitutionLocationId4 != null && schoolInstitutionLocationId4 > 0)) {
+                    serviceOrderDto.setRecommendAdviserId(schoolRecommendAdviserIds[3]);
                     serviceOrderDto.setId(0);
                     serviceOrderDto.setApplicantParentId(serviceOrderId);
                     if (StringUtil.isNotEmpty(isCOE4)) {
@@ -1099,6 +1113,7 @@ public class ServiceOrderController extends BaseController {
                 }
                 if ("OVST".equalsIgnoreCase(type) && (schoolId5 != null && schoolId5 > 0) || (courseId5 != null
                         && courseId5 > 0 && schoolInstitutionLocationId5 != null && schoolInstitutionLocationId5 > 0)) {
+                    serviceOrderDto.setRecommendAdviserId(schoolRecommendAdviserIds[4]);
                     serviceOrderDto.setId(0);
                     serviceOrderDto.setApplicantParentId(serviceOrderId);
                     if (StringUtil.isNotEmpty(isCOE5)) {
