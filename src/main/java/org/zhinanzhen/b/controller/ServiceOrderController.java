@@ -1258,6 +1258,7 @@ public class ServiceOrderController extends BaseController {
                                                 @RequestParam(value = "eoiType", required = false) String eoiType,
                                                 @RequestParam(value = "isCOE", required = false) String isCOE,
                                                 @RequestParam(value = "conCurrentCoe", required = false) String conCurrentCoe,
+                                                @RequestParam(value = "recommendAdviserId", required = false) Integer recommendAdviserId,
                                                 HttpServletResponse response) {
         super.setPostHeader(response);
         return updateServiceOrder(
@@ -1274,7 +1275,7 @@ public class ServiceOrderController extends BaseController {
                 schoolInstitutionLocationId, institutionTradingName, bindingOrder, expectTimeEnrollment,
                 isApplyVisa, visaNumber, insuranceCompany, hasInsurance, isTransfer, transferRemarks, offerUrl,
                 offerType, officialData, scoreOptions, zeroScoreOptions, scoreState, scoreMark, contractData,
-                eoiType, isCOE, conCurrentCoe, response, null);
+                eoiType, isCOE, conCurrentCoe, response, null, recommendAdviserId);
     }
 
     /** Token 入口可额外设置目标订单状态，原表单入口传 null。 */
@@ -1298,12 +1299,34 @@ public class ServiceOrderController extends BaseController {
             String insuranceCompany, String hasInsurance, String isTransfer, String transferRemarks,
             String offerUrl, String offerType, String officialData, String scoreOptions,
             String zeroScoreOptions, String scoreState, String scoreMark, String contractData, String eoiType,
-            String isCOE, String conCurrentCoe, HttpServletResponse response, String state) {
+            String isCOE, String conCurrentCoe, HttpServletResponse response, String state,
+            Integer recommendAdviserId) {
         ServiceOrderDTO serviceOrderDto;
         try {
             serviceOrderDto = serviceOrderService.getServiceOrderById(id);
             if (serviceOrderDto == null)
 				return new Response<Integer>(1, "服务订单不存在,修改失败.", 0);
+            List<ServiceOrderDTO> recommendationChildren = null;
+            if (recommendAdviserId != null) {
+                if (recommendAdviserId < 0 || (recommendAdviserId > 0
+                        && adviserDAO.getAdviserById(recommendAdviserId) == null))
+                    return new Response<>(1, "推荐顾问不存在，请检查recommendAdviserId。", 0);
+                if (recommendAdviserId > 0) {
+                    int targetAdviserId = StringUtil.isNotEmpty(adviserId)
+                            ? StringUtil.toInt(adviserId) : serviceOrderDto.getAdviserId();
+                    if (recommendAdviserId == targetAdviserId)
+                        return new Response<>(1, "推荐顾问不能与订单顾问相同，请重新选择。", 0);
+                    // 在保存主订单前校验全部待同步子订单，避免顾问冲突时只修改了一部分。
+                    recommendationChildren = listRelatedOrdersForUpdate(
+                            StringUtil.isNotEmpty(type) ? type : serviceOrderDto.getType(), id);
+                    for (ServiceOrderDTO child : recommendationChildren) {
+                        int childAdviserId = StringUtil.isNotEmpty(adviserId)
+                                ? targetAdviserId : child.getAdviserId();
+                        if (recommendAdviserId == childAdviserId)
+                            return new Response<>(1, "推荐顾问不能与订单顾问相同，请重新选择。", 0);
+                    }
+                }
+            }
             if (state != null)
                 serviceOrderDto.setState(state);
 			if (officialId != null && !StringUtil.equals(officialId, serviceOrderDto.getOfficialId() + ""))
@@ -1323,19 +1346,10 @@ public class ServiceOrderController extends BaseController {
                     serviceOrderApplicantList, maraId, adviserId, officialId, remarks, closedReason, information,
                     isHistory, nutCloud, serviceAssessId, assessmentInstitution, verifyCode, refNo, courseId, schoolInstitutionLocationId,
                     institutionTradingName, bindingOrder, expectTimeEnrollment, isApplyVisa, visaNumber, insuranceCompany,
-                    hasInsurance, isTransfer, transferRemarks, servicePackageIds, offerUrl, offerType, officialData, scoreOptions, scoreState, scoreMark, contractData, isCOE, eoiType, zeroScoreOptions, conCurrentCoe);
+                    hasInsurance, isTransfer, transferRemarks, servicePackageIds, offerUrl, offerType, officialData, scoreOptions, scoreState, scoreMark, contractData, isCOE, eoiType, zeroScoreOptions, conCurrentCoe, recommendAdviserId);
             if (res != null && res.getCode() == 0) {
-				List<ServiceOrderDTO> cList = new ArrayList<>();
-				if ("SIV".equalsIgnoreCase(serviceOrderDto.getType())
-						|| "NSV".equalsIgnoreCase(serviceOrderDto.getType())) {
-                    cList = serviceOrderService.listServiceOrder(serviceOrderDto.getType(), null, null, null, null,
-                            null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                            null, id, 0, false, 0, 100, null, null, null, null, null, null, null, null, null, null, null, null, null);
-                } else if ("VISA".equalsIgnoreCase(serviceOrderDto.getType())) {
-                    cList = serviceOrderService.listServiceOrder(serviceOrderDto.getType(), null, null, null, null,
-                            null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                            null, 0, id, false, 0, 100, null, null, null, null, null, null, null, null, null, null, null, null, null);
-                }
+                List<ServiceOrderDTO> cList = recommendationChildren != null ? recommendationChildren
+                        : listRelatedOrdersForUpdate(serviceOrderDto.getType(), id);
 				cList.forEach(cServiceOrderDto -> {
 					Response<Integer> cRes = updateOne(cServiceOrderDto, null, peopleNumber, peopleType, peopleRemarks,
 							serviceId, schoolId, urgentState, isSettle, isDepositUser, subagencyId, isPay,
@@ -1348,7 +1362,7 @@ public class ServiceOrderController extends BaseController {
 							null, null, null, maraId, adviserId, officialId, remarks, closedReason, information,
 							isHistory, nutCloud, serviceAssessId, assessmentInstitution, verifyCode, refNo, courseId,
 							schoolInstitutionLocationId, institutionTradingName, null, null, null, null,
-                            insuranceCompany, hasInsurance, isTransfer, transferRemarks, servicePackageIds, offerUrl, offerType, officialData, scoreOptions, scoreState, scoreMark, contractData, isCOE, eoiType, zeroScoreOptions, conCurrentCoe);
+                            insuranceCompany, hasInsurance, isTransfer, transferRemarks, servicePackageIds, offerUrl, offerType, officialData, scoreOptions, scoreState, scoreMark, contractData, isCOE, eoiType, zeroScoreOptions, conCurrentCoe, recommendAdviserId);
 					if (cRes.getCode() > 0)
 						res.setMessage(res.getMessage() + ";" + cRes.getMessage());
 				});
@@ -1381,6 +1395,18 @@ public class ServiceOrderController extends BaseController {
             return new Response<Integer>(e.getCode(), e.getMessage(), null);
         }
 
+    }
+
+    private List<ServiceOrderDTO> listRelatedOrdersForUpdate(String type, int id) throws ServiceException {
+        if ("SIV".equalsIgnoreCase(type) || "NSV".equalsIgnoreCase(type))
+            return serviceOrderService.listServiceOrder(type, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                    null, id, 0, false, 0, 100, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        if ("VISA".equalsIgnoreCase(type))
+            return serviceOrderService.listServiceOrder(type, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                    null, 0, id, false, 0, 100, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        return Collections.emptyList();
     }
 
     /*
@@ -1511,7 +1537,8 @@ public class ServiceOrderController extends BaseController {
                                         String expectTimeEnrollment,Boolean isApplyVisa,String visaNumber, String insuranceCompany, String hasInsurance,
                                         String isTransfer, String transferRemarks, String servicePackageIds, String offerUrl,
                                         String offerType, String officialData, String scoreOptions, String scoreState, String scoreMark, String contractData,
-                                        String isCOE, String eoiType, String zeroScoreOptions, String conCurrentCoe) {
+                                        String isCOE, String eoiType, String zeroScoreOptions, String conCurrentCoe,
+                                        Integer recommendAdviserId) {
         try {
             if (StringUtil.isNotEmpty(type))
                 serviceOrderDto.setType(type);
@@ -1611,6 +1638,8 @@ public class ServiceOrderController extends BaseController {
                 serviceOrderDto.setMaraId(StringUtil.toInt(maraId));
             if (StringUtil.isNotEmpty(adviserId))
                 serviceOrderDto.setAdviserId(StringUtil.toInt(adviserId));
+            if (recommendAdviserId != null)
+                serviceOrderDto.setRecommendAdviserId(recommendAdviserId);
             int officialId1 = serviceOrderDto.getOfficialId();
             if (StringUtil.isNotEmpty(officialId) && !"0".equals(officialId)) {
                 serviceOrderDto.setOfficialId(StringUtil.toInt(officialId));
@@ -2212,7 +2241,8 @@ public class ServiceOrderController extends BaseController {
                         update.getTransferRemarks(), update.getOfferUrl(), update.getOfferType(),
                         update.getOfficialData(), update.getScoreOptions(), update.getZeroScoreOptions(),
                         update.getScoreState(), update.getScoreMark(), update.getContractData(),
-                        update.getEoiType(), update.getIsCOE(), update.getConCurrentCoe(), response, state);
+                        update.getEoiType(), update.getIsCOE(), update.getConCurrentCoe(), response, state,
+                        update.getRecommendAdviserId());
             }
             return new Response<Integer>(1, "action仅支持query或update。", 0);
         } catch (IllegalArgumentException | com.alibaba.fastjson.JSONException e) {
