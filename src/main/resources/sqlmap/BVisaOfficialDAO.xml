@@ -21,11 +21,20 @@
         GROUP BY so.id, so.completion_phase, s.name, s.code
     </select>
 
-    <select id="lockCompletionPhaseOrder" resultType="java.lang.Integer">
+    <select id="lockCompletionPhaseOrder" resultType="java.lang.Integer" flushCache="true" useCache="false">
         SELECT id
         FROM b_service_order
         WHERE id = #{serviceOrderId}
         FOR UPDATE
+    </select>
+
+    <select id="findVisaIdForOrderForUpdate" resultType="java.lang.Integer" flushCache="true" useCache="false">
+        SELECT id FROM b_visa_official
+        WHERE service_order_id = #{serviceOrderId}
+        <if test="excludeCode != null">
+            AND code != #{excludeCode}
+        </if>
+        LIMIT 1 FOR UPDATE
     </select>
 
     <select id="countVisaForOrderAndStageExcludingId" resultType="java.lang.Integer">
@@ -572,8 +581,7 @@
         FROM b_visa_official
         WHERE service_order_id = #{serviceOrderId};
     </select>
-    <select id="getByServiceOrderIdOne" resultType="org.zhinanzhen.b.dao.pojo.VisaOfficialDO">
-        SELECT
+    <sql id="completionSettlementColumns">
             id,
             gmt_create AS gmtCreate,
             code,
@@ -628,6 +636,23 @@
             official_region AS officialRegion,
             extra_amount AS extraAmount,
             stage
+    </sql>
+    <select id="listForCompletionSettlement" resultType="org.zhinanzhen.b.dao.pojo.VisaOfficialDO"
+            flushCache="true" useCache="false">
+        SELECT <include refid="completionSettlementColumns"/>
+        FROM b_visa_official
+        WHERE service_order_id = #{serviceOrderId}
+        ORDER BY gmt_create ASC, id ASC
+        FOR UPDATE
+    </select>
+    <update id="markFirstCompletionSettlement">
+        UPDATE b_visa_official
+        SET gmt_modify = NOW(), commission_state = 'YJY', installment_num = 1, installment = 2
+        WHERE id = #{id} AND service_order_id = #{serviceOrderId} AND installment_num &lt; 2
+    </update>
+    <select id="getByServiceOrderIdOne" resultType="org.zhinanzhen.b.dao.pojo.VisaOfficialDO">
+        SELECT
+        <include refid="completionSettlementColumns"/>
         FROM b_visa_official
         WHERE service_order_id = #{serviceOrderId}
         ORDER BY gmt_create DESC

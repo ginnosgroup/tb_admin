@@ -21,7 +21,7 @@ public final class VisaPerformanceAllocation {
 
     private static final BigDecimal THIRTY_PERCENT_RATIO = new BigDecimal("0.30");
     private static final Set<Integer> SEVENTY_PERCENT_ADVISER_IDS = Collections.unmodifiableSet(
-            new HashSet<>(Arrays.asList(1000016, 1000114, 1000262)));
+            new HashSet<>(Arrays.asList(1000016, 1000114, 1000262, 1000266)));
 
     private VisaPerformanceAllocation() {
     }

@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.zhinanzhen.b.dao.*;
 import org.zhinanzhen.b.dao.pojo.*;
 import org.zhinanzhen.b.service.ServiceOrderService;
+import org.zhinanzhen.b.service.impl.VisaOfficialCompletionSettlement;
 import org.zhinanzhen.b.service.pojo.CommissionAmountDTO;
 import org.zhinanzhen.b.service.pojo.ServiceDTO;
 import org.zhinanzhen.b.service.pojo.ServiceOrderDTO;
@@ -28,6 +29,9 @@ import java.util.List;
 @Component
 public class ServiceOrderCompleteNode extends SODecisionNode {
     // 文案
+
+    @Autowired
+    private VisaOfficialCompletionSettlement completionSettlement;
 
     @Autowired
     private VisaOfficialDao visaOfficialDao;
@@ -108,91 +112,10 @@ public class ServiceOrderCompleteNode extends SODecisionNode {
                 context.putParameter("response", new Response<ServiceOrderDTO>(1, "仅限文案操作!", null));
                 return null;
             }
-            if ("VISA".equals(type) && serviceOrderDto.getParentId() == 0) // 签证
-            {
-                ServiceDTO service = serviceOrderDto.getService();
-                if (ObjectUtil.isNotNull(officialById) && 1000034 == officialById.getRegionId() && !service.getCode().contains("820") && !service.getCode().contains("309")) {
-                    List<String> arrayList = serviceOrderCompleteNode.serviceDAO.listLongTimeVisa();
-                    String code = service.getCode();
-                    String serviceType = code.replaceAll("[^\\p{L}\\p{N}\\p{Script=Han}]+", "");
-                    if (arrayList.contains(serviceType)) {
-                        List<VisaOfficialListDO> list = serviceOrderCompleteNode.visaOfficialDao.list(null, null, null,
-                                null, null, null,
-                                null, null, null, null, null, null, null, 0,
-                                10, null, null, serviceOrderDto.getId(), null, null);
-                        VisaOfficialDO visaOfficialDO = new VisaOfficialDO();
-                        VisaOfficialDO visaOfficialDO1 = new VisaOfficialDO();
-                        visaOfficialDO = serviceOrderCompleteNode.visaOfficialDao.getByServiceOrderIdOne(serviceOrderDto.getId());
-                        List<VisaDO> visaDOS = serviceOrderCompleteNode.visaDAO.listVisaByServiceOrderId(serviceOrderDto.getId());
-                        double amount = visaDOS.stream().mapToDouble(VisaDO::getAmount).sum();
-//                        if (list != null && list.size() == 1) {
-//                            costPrince = costPrince * 0.6;
-//                            visaOfficialDO.setCommissionAmount(visaOfficialDO.getCommissionAmount() / 0.4);
-//                            visaOfficialDO.setPredictCommission(visaOfficialDO.getPredictCommission() / 0.4);
-//                        }
-//                        if (list != null && list.size() == 2) {
-//                            costPrince = costPrince * 0.4;
-//                            visaOfficialDO.setCommissionAmount(visaOfficialDO.getCommissionAmount() / 0.2);
-//                            visaOfficialDO.setPredictCommission(visaOfficialDO.getPredictCommission() / 0.2);
-//                        }
-                        visaOfficialDO.setPerAmount(amount);
-                        visaOfficialDO.setCommissionAmount(amount / 1.1);
-                        visaOfficialDO.setPredictCommission(visaOfficialDO.getCommissionAmount() * servicePackagePriceV2DTO.getRate() / 100);
-                        if (isBound) { // 被绑定订单金额确定
-                            visaOfficialDO.setCommissionAmount(visaOfficialDO.getCommissionAmount() - costPrince);
-                            visaOfficialDO.setPredictCommission((visaOfficialDO.getCommissionAmount()) * servicePackagePriceV2DTO.getRate() / 100);
-                        }
-//                        double expectAmount = visaOfficialDO.getExpectAmount();
-                        for (VisaOfficialListDO visaOfficialListDO : list) {
-//                            visaOfficialDO.setPerAmount(visaOfficialDO.getPerAmount() - visaOfficialListDO.getPerAmount());
-                            visaOfficialDO.setCommissionAmount(visaOfficialDO.getCommissionAmount() - visaOfficialListDO.getCommissionAmount());
-                            visaOfficialDO.setPredictCommission(visaOfficialDO.getCommissionAmount() * servicePackagePriceV2DTO.getRate() / 100);
-//                            expectAmount = expectAmount - visaOfficialListDO.getPerAmount();
-//                            visaOfficialDO.setPerAmount(expectAmount);
-
-                            visaOfficialDO1.setPerAmount(visaOfficialListDO.getPerAmount());
-                            visaOfficialDO1.setId(visaOfficialListDO.getId());
-                            visaOfficialDO1.setCommissionState("YJY");
-                            visaOfficialDO1.setInstallmentNum(1);
-                            visaOfficialDO1.setInstallment(2);
-                            visaOfficialDO1.setPredictCommissionAmount(visaOfficialListDO.getPredictCommissionAmount());
-                            visaOfficialDO1.setExchangeRate(visaOfficialListDO.getExchangeRate());
-                            serviceOrderCompleteNode.visaOfficialDao.updateHandlingDate(visaOfficialDO.getId(),visaOfficialDO.getHandlingDate());
-                            serviceOrderCompleteNode.visaOfficialDao.updateVisaOfficial(visaOfficialDO1);
-                        }
-                        visaOfficialDO.setPredictCommissionAmount(visaOfficialDO.getCommissionAmount());
-                        visaOfficialDO.setPredictCommissionCNY(visaOfficialDO.getPredictCommission() * visaOfficialDO.getExchangeRate());
-                        visaOfficialDO.setInstallmentNum(2);
-                        visaOfficialDO.setInstallment(2);
-                        visaOfficialDO.setKjApprovalDate(null);
-                        serviceOrderCompleteNode.visaOfficialDao.addVisa(visaOfficialDO);
-                    }
-                    return SUSPEND_NODE;
-                } else {
-                    List<String> arrayList = serviceOrderCompleteNode.serviceDAO.listLongTimeVisa();
-                    String code = service.getCode();
-                    String serviceType = code.replaceAll("[^\\p{L}\\p{N}\\p{Script=Han}]+", "");
-                    if (arrayList.contains(serviceType)) {
-                        VisaOfficialDO visaOfficialDO = new VisaOfficialDO();
-                        VisaOfficialDO visaOfficialDO1 = new VisaOfficialDO();
-                        visaOfficialDO = serviceOrderCompleteNode.visaOfficialDao.getByServiceOrderIdOne(serviceOrderDto.getId());
-                        visaOfficialDO.setInstallmentNum(2);
-                        visaOfficialDO.setInstallment(2);
-                        visaOfficialDO.setKjApprovalDate(null);
-                        visaOfficialDO.setPerAmount(visaOfficialDO.getPerAmount());
-                        visaOfficialDO1.setPerAmount(visaOfficialDO.getPerAmount());
-                        visaOfficialDO1.setId(visaOfficialDO.getId());
-                        visaOfficialDO1.setCommissionState("YJY");
-                        visaOfficialDO1.setInstallmentNum(1);
-                        visaOfficialDO1.setInstallment(2);
-                        visaOfficialDO1.setPredictCommissionAmount(visaOfficialDO.getPredictCommissionAmount());
-                        visaOfficialDO1.setExchangeRate(visaOfficialDO.getExchangeRate());
-                        serviceOrderCompleteNode.visaOfficialDao.addVisa(visaOfficialDO);
-                        serviceOrderCompleteNode.visaOfficialDao.updateHandlingDate(visaOfficialDO.getId(),visaOfficialDO.getHandlingDate());
-                        serviceOrderCompleteNode.visaOfficialDao.updateVisaOfficial(visaOfficialDO1);
-                    }
-                    return SUSPEND_NODE;
-                }
+            if ("VISA".equals(type) && serviceOrderDto.getParentId() == 0
+                    && serviceOrderDto.getApplicantParentId() == 0) {
+                serviceOrderCompleteNode.completionSettlement.settleLongTermVisa(serviceOrderDto);
+                return SUSPEND_NODE;
             }
             if (!"OVST".equalsIgnoreCase(serviceOrderDto.getType()) && serviceOrderDto.getApplicantParentId() > 0 && (ObjectUtil.isNotNull(officialById) && 1000034 == officialById.getRegionId())) {
                 ServiceOrderDTO serviceOrderParent = serviceOrderCompleteNode.serviceOrderService.getServiceOrderById(serviceOrderDto.getApplicantParentId());

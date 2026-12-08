@@ -52,6 +52,9 @@ import org.zhinanzhen.b.dao.ServiceOrderDAO;
 import org.zhinanzhen.b.dao.pojo.*;
 import org.zhinanzhen.b.dao.pojo.ServiceOrderExportDTO;
 import org.zhinanzhen.b.service.*;
+import org.zhinanzhen.b.service.impl.TokenServiceOrderCommissionFlow;
+import org.zhinanzhen.b.service.impl.TokenServiceOrderReviewFlow;
+import org.zhinanzhen.b.service.impl.ServiceOrderSettlementRules;
 import org.zhinanzhen.b.service.pojo.*;
 import org.zhinanzhen.b.service.pojo.ant.Sorter;
 import org.zhinanzhen.tb.controller.BaseController;
@@ -155,6 +158,15 @@ public class ServiceOrderController extends BaseController {
 
     @Resource
     VisaOfficialController visaOfficialController;
+
+    @Resource
+    private TokenServiceOrderCommissionFlow tokenServiceOrderCommissionFlow;
+
+    @Resource
+    private TokenServiceOrderReviewFlow tokenServiceOrderReviewFlow;
+
+    @Resource
+    private VisaController visaController;
 
     @Resource
     VisaOfficialService visaOfficialService;
@@ -951,8 +963,8 @@ public class ServiceOrderController extends BaseController {
                             msg += "服务订单创建失败(" + serviceOrderDto + "). ";
                     }
                 }
-                if ("OVST".equalsIgnoreCase(type) && (schoolId2 != null && schoolId2 > 0) || (courseId2 != null
-                        && courseId2 > 0 && schoolInstitutionLocationId2 != null && schoolInstitutionLocationId2 > 0)) {
+                if ("OVST".equalsIgnoreCase(type) && ((schoolId2 != null && schoolId2 > 0) || (courseId2 != null
+                        && courseId2 > 0 && schoolInstitutionLocationId2 != null && schoolInstitutionLocationId2 > 0))) {
                     serviceOrderDto.setRecommendAdviserId(schoolRecommendAdviserIds[1]);
                     serviceOrderDto.setId(0);
                     serviceOrderDto.setApplicantParentId(serviceOrderId);
@@ -988,9 +1000,11 @@ public class ServiceOrderController extends BaseController {
                         // 保存管理中间表
                         ServiceOrderAndManage serviceOrderAndManage = new ServiceOrderAndManage();
                         serviceOrderAndManage.setServiceOrderId(serviceOrderDto.getId());
-                        serviceOrderDto.setId(0);
-                        serviceOrderManageService.add(serviceOrderDto);
-                        serviceOrderAndManage.setServiceOrderManageId(serviceOrderDto.getId());
+                        ServiceOrderDTO schoolManageDto = new ServiceOrderDTO();
+                        BeanUtils.copyProperties(serviceOrderDto, schoolManageDto);
+                        schoolManageDto.setId(0);
+                        serviceOrderManageService.add(schoolManageDto);
+                        serviceOrderAndManage.setServiceOrderManageId(schoolManageDto.getId());
                         serviceOrderManageService.addServiceOrderAndManage(serviceOrderAndManage);
 
                         serviceOrderService.approval(serviceOrderDto.getId(), adminUserLoginInfo.getId(),
@@ -1005,8 +1019,8 @@ public class ServiceOrderController extends BaseController {
                     } else
                         msg += "创建第二学校服务订单失败(第二学校编号:" + schoolId2 + "). ";
                 }
-                if ("OVST".equalsIgnoreCase(type) && (schoolId3 != null && schoolId3 > 0) || (courseId3 != null
-                        && courseId3 > 0 && schoolInstitutionLocationId3 != null && schoolInstitutionLocationId3 > 0)) {
+                if ("OVST".equalsIgnoreCase(type) && ((schoolId3 != null && schoolId3 > 0) || (courseId3 != null
+                        && courseId3 > 0 && schoolInstitutionLocationId3 != null && schoolInstitutionLocationId3 > 0))) {
                     serviceOrderDto.setRecommendAdviserId(schoolRecommendAdviserIds[2]);
                     serviceOrderDto.setId(0);
                     serviceOrderDto.setApplicantParentId(serviceOrderId);
@@ -1042,9 +1056,11 @@ public class ServiceOrderController extends BaseController {
                         // 保存管理中间表
                         ServiceOrderAndManage serviceOrderAndManage = new ServiceOrderAndManage();
                         serviceOrderAndManage.setServiceOrderId(serviceOrderDto.getId());
-                        serviceOrderDto.setId(0);
-                        serviceOrderManageService.add(serviceOrderDto);
-                        serviceOrderAndManage.setServiceOrderManageId(serviceOrderDto.getId());
+                        ServiceOrderDTO schoolManageDto = new ServiceOrderDTO();
+                        BeanUtils.copyProperties(serviceOrderDto, schoolManageDto);
+                        schoolManageDto.setId(0);
+                        serviceOrderManageService.add(schoolManageDto);
+                        serviceOrderAndManage.setServiceOrderManageId(schoolManageDto.getId());
                         serviceOrderManageService.addServiceOrderAndManage(serviceOrderAndManage);
                         serviceOrderService.approval(serviceOrderDto.getId(), adminUserLoginInfo.getId(),
                                 serviceOrderDto.getState(), null, null, null);
@@ -1058,8 +1074,8 @@ public class ServiceOrderController extends BaseController {
                     } else
                         msg += "创建第三学校服务订单失败(第三学校编号:" + schoolId3 + "). ";
                 }
-                if ("OVST".equalsIgnoreCase(type) && (schoolId4 != null && schoolId4 > 0) || (courseId4 != null
-                        && courseId4 > 0 && schoolInstitutionLocationId4 != null && schoolInstitutionLocationId4 > 0)) {
+                if ("OVST".equalsIgnoreCase(type) && ((schoolId4 != null && schoolId4 > 0) || (courseId4 != null
+                        && courseId4 > 0 && schoolInstitutionLocationId4 != null && schoolInstitutionLocationId4 > 0))) {
                     serviceOrderDto.setRecommendAdviserId(schoolRecommendAdviserIds[3]);
                     serviceOrderDto.setId(0);
                     serviceOrderDto.setApplicantParentId(serviceOrderId);
@@ -1095,9 +1111,11 @@ public class ServiceOrderController extends BaseController {
                         // 保存管理中间表
                         ServiceOrderAndManage serviceOrderAndManage = new ServiceOrderAndManage();
                         serviceOrderAndManage.setServiceOrderId(serviceOrderDto.getId());
-                        serviceOrderDto.setId(0);
-                        serviceOrderManageService.add(serviceOrderDto);
-                        serviceOrderAndManage.setServiceOrderManageId(serviceOrderDto.getId());
+                        ServiceOrderDTO schoolManageDto = new ServiceOrderDTO();
+                        BeanUtils.copyProperties(serviceOrderDto, schoolManageDto);
+                        schoolManageDto.setId(0);
+                        serviceOrderManageService.add(schoolManageDto);
+                        serviceOrderAndManage.setServiceOrderManageId(schoolManageDto.getId());
                         serviceOrderManageService.addServiceOrderAndManage(serviceOrderAndManage);
                         serviceOrderService.approval(serviceOrderDto.getId(), adminUserLoginInfo.getId(),
                                 serviceOrderDto.getState(), null, null, null);
@@ -1111,8 +1129,8 @@ public class ServiceOrderController extends BaseController {
                     } else
                         msg += "创建第四学校服务订单失败(第四学校编号:" + schoolId4 + "). ";
                 }
-                if ("OVST".equalsIgnoreCase(type) && (schoolId5 != null && schoolId5 > 0) || (courseId5 != null
-                        && courseId5 > 0 && schoolInstitutionLocationId5 != null && schoolInstitutionLocationId5 > 0)) {
+                if ("OVST".equalsIgnoreCase(type) && ((schoolId5 != null && schoolId5 > 0) || (courseId5 != null
+                        && courseId5 > 0 && schoolInstitutionLocationId5 != null && schoolInstitutionLocationId5 > 0))) {
                     serviceOrderDto.setRecommendAdviserId(schoolRecommendAdviserIds[4]);
                     serviceOrderDto.setId(0);
                     serviceOrderDto.setApplicantParentId(serviceOrderId);
@@ -1148,9 +1166,11 @@ public class ServiceOrderController extends BaseController {
                         // 保存管理中间表
                         ServiceOrderAndManage serviceOrderAndManage = new ServiceOrderAndManage();
                         serviceOrderAndManage.setServiceOrderId(serviceOrderDto.getId());
-                        serviceOrderDto.setId(0);
-                        serviceOrderManageService.add(serviceOrderDto);
-                        serviceOrderAndManage.setServiceOrderManageId(serviceOrderDto.getId());
+                        ServiceOrderDTO schoolManageDto = new ServiceOrderDTO();
+                        BeanUtils.copyProperties(serviceOrderDto, schoolManageDto);
+                        schoolManageDto.setId(0);
+                        serviceOrderManageService.add(schoolManageDto);
+                        serviceOrderAndManage.setServiceOrderManageId(schoolManageDto.getId());
                         serviceOrderManageService.addServiceOrderAndManage(serviceOrderAndManage);
                         serviceOrderService.approval(serviceOrderDto.getId(), adminUserLoginInfo.getId(),
                                 serviceOrderDto.getState(), null, null, null);
@@ -1327,8 +1347,10 @@ public class ServiceOrderController extends BaseController {
                     }
                 }
             }
-            if (state != null)
+            if (state != null) {
+                ServiceOrderSettlementRules.validateStateChange(serviceOrderDto, state, serviceOrderDAO);
                 serviceOrderDto.setState(state);
+            }
 			if (officialId != null && !StringUtil.equals(officialId, serviceOrderDto.getOfficialId() + ""))
 				LOG.warn("文案ID不一致，可能有修改! (id:" + id + ",officialId:" + officialId + ",soOfficialId:"
 						+ serviceOrderDto.getOfficialId() + ")");
@@ -2213,7 +2235,32 @@ public class ServiceOrderController extends BaseController {
                         return new Response<Integer>(1, "update.state无效，支持："
                                 + String.join(",", SERVICE_ORDER_UPDATE_STATES) + "。", 0);
                 }
-                return updateServiceOrder(
+                if ("REVIEW".equals(state)) {
+                    return tokenServiceOrderReviewFlow.updateAndReview(update.getId(),
+                            () -> updateServiceOrderByToken(update, request, response, null),
+                            () -> executeNextFlow(update.getId(), "REVIEW", null, null, null, null, null,
+                                    request, null, null, null, null, response, "GW", 0),
+                            order -> visaController.addFromServiceOrder(order, response));
+                }
+                if (TokenServiceOrderCommissionFlow.isCommissionState(state)) {
+                    final String targetState = state;
+                    return tokenServiceOrderCommissionFlow.updateAndCreate(update.getId(),
+                            () -> updateServiceOrderByToken(update, request, response, targetState),
+                            order -> visaOfficialController.addFromServiceOrder(order));
+                }
+                return updateServiceOrderByToken(update, request, response, state);
+            }
+            return new Response<Integer>(1, "action仅支持query或update。", 0);
+        } catch (ServiceException e) {
+            return new Response<Integer>(e.getCode(), e.getMessage(), 0);
+        } catch (IllegalArgumentException | com.alibaba.fastjson.JSONException e) {
+            return new Response<Integer>(1, "订单参数格式错误，请检查数字、日期和JSON参数。", 0);
+        }
+    }
+
+    private Response<Integer> updateServiceOrderByToken(ServiceOrderTokenRequest.Update update,
+            HttpServletRequest request, HttpServletResponse response, String state) {
+        return updateServiceOrder(
                         update.getId(), update.getType(), update.getPeopleNumber(), update.getPeopleType(),
                         update.getPeopleRemarks(), update.getServiceId(), update.getSchoolId(),
                         update.getUrgentState(), update.getIsSettle(), update.getIsDepositUser(),
@@ -2243,11 +2290,6 @@ public class ServiceOrderController extends BaseController {
                         update.getScoreState(), update.getScoreMark(), update.getContractData(),
                         update.getEoiType(), update.getIsCOE(), update.getConCurrentCoe(), response, state,
                         update.getRecommendAdviserId());
-            }
-            return new Response<Integer>(1, "action仅支持query或update。", 0);
-        } catch (IllegalArgumentException | com.alibaba.fastjson.JSONException e) {
-            return new Response<Integer>(1, "订单参数格式错误，请检查数字、日期和JSON参数。", 0);
-        }
     }
 
     @RequestMapping(value = "/list", method = RequestMethod.GET)
@@ -4841,6 +4883,16 @@ public class ServiceOrderController extends BaseController {
         AdminUserLoginInfo adminUserLoginInfo = getAdminUserLoginInfo(request);
         if (adminUserLoginInfo == null)
             return new Response<ServiceOrderDTO>(1, "请先登录.", null);
+        return executeNextFlow(id, state, subagencyId, closedReason, refuseReason, remarks, stateMark,
+                request, offerType, offerUrl, insuranceCompany, hasInsurance, response,
+                adminUserLoginInfo.getApList(), adminUserLoginInfo.getId());
+    }
+
+    /** Shared workflow; the validated Token entry submits REVIEW as GW without changing the session. */
+    private Response<ServiceOrderDTO> executeNextFlow(int id, String state, String subagencyId,
+            String closedReason, String refuseReason, String remarks, String stateMark,
+            HttpServletRequest request, String offerType, String offerUrl, String insuranceCompany,
+            String hasInsurance, HttpServletResponse response, String ap, int adminUserId) {
         if (id <= 0)
             return new Response<ServiceOrderDTO>(1, "id不正确:" + id, null);
         ServiceOrderDTO serviceOrderDto;
@@ -4849,6 +4901,7 @@ public class ServiceOrderController extends BaseController {
             if (ObjectUtil.isNull(serviceOrderDto)) {
                 return new Response<ServiceOrderDTO>(1, "服务订单不存在:" + id, null);
             }
+            ServiceOrderSettlementRules.validateStateChange(serviceOrderDto, state, serviceOrderDAO);
             if ("COMPLETE".equals(state) && "OVST".equals(serviceOrderDto.getType()) && StringUtil.isEmpty(stateMark)) {
                 if (StringUtil.isEmpty(offerType)) {
                     ServiceException se = new ServiceException(
@@ -4876,8 +4929,8 @@ public class ServiceOrderController extends BaseController {
             context.putParameter("refuseReason", refuseReason);
             context.putParameter("remarks", remarks);
             context.putParameter("stateMark", stateMark);
-            context.putParameter("ap", adminUserLoginInfo.getApList());
-            context.putParameter("adminUserId", adminUserLoginInfo.getId());
+            context.putParameter("ap", ap);
+            context.putParameter("adminUserId", adminUserId);
             context.putParameter("offerType", offerType);
             context.putParameter("offerUrl", offerUrl);
             context.putParameter("insuranceCompany", insuranceCompany);
@@ -4909,7 +4962,7 @@ public class ServiceOrderController extends BaseController {
 					childOrdersNotified = syncChildOrdersToReviewAndNotify(id);
 				}
 				// 发送消息到群聊PENGDING--->REVIEW
-				if ("GW".equalsIgnoreCase(adminUserLoginInfo.getApList()) && !"ZX".equals(serviceOrderDto.getType())
+				if ("GW".equalsIgnoreCase(ap) && !"ZX".equals(serviceOrderDto.getType())
 						&& "REVIEW".equalsIgnoreCase(state)) {// 咨询不发群聊消息
 					String token = token(request, "corp");
 					LOG.info("发送群聊订单:" + serviceOrderDto.getId() + " . ACCESS_TOKEN: " + token);
@@ -5010,6 +5063,12 @@ public class ServiceOrderController extends BaseController {
         ServiceOrderDTO serviceOrderDto;
         try {
             for (int id : idList) {
+                ServiceOrderDTO candidate = serviceOrderService.getServiceOrderById(id);
+                if (candidate == null)
+                    return new Response<>(1, "服务订单不存在:" + id, null);
+                ServiceOrderSettlementRules.validateStateChange(candidate, state, serviceOrderDAO);
+            }
+            for (int id : idList) {
                 serviceOrderDto = serviceOrderService.getServiceOrderById(id);
                 if (ObjectUtil.isNull(serviceOrderDto))
                     return new Response<ServiceOrderDTO>(1, "服务订单不存在:" + id, null);
@@ -5074,6 +5133,12 @@ public class ServiceOrderController extends BaseController {
             return new Response<ServiceOrderDTO>(1, "No permission !", null);
         ServiceOrderDTO serviceOrderDto;
         try {
+            for (int id : idList) {
+                ServiceOrderDTO candidate = serviceOrderService.getServiceOrderById(id);
+                if (candidate == null)
+                    return new Response<>(1, "服务订单不存在:" + id, null);
+                ServiceOrderSettlementRules.validateStateChange(candidate, state, serviceOrderDAO);
+            }
             if (state.equals("APPLY")) {
                 List<Integer> list = new ArrayList<>();
                 List<VisaDTO> visaList = new ArrayList<>();
@@ -5116,13 +5181,10 @@ public class ServiceOrderController extends BaseController {
 
                 Workflow workflow = new Workflow("Service Order Work Flow", node, soNodeFactory);
                 context = workflowStarter.process(workflow, context);
-                if (!"OVST".equals(serviceOrderDto.getType()) && ("APPLY".equals(state) || "COMPLETE".equals(state))) {
-                    visaOfficialController.add(String.valueOf(serviceOrderDto.getUserId()), null, null, String.valueOf(serviceOrderDto.getReceiveTypeId()), serviceOrderDto.getReceiveDate() == null ? null : String.valueOf(serviceOrderDto.getReceiveDate().getTime()),
-                            String.valueOf(serviceOrderDto.getServiceId()), id, serviceOrderDto.getInstallment(), serviceOrderDto.getPaymentVoucherImageUrl1(), serviceOrderDto.getPaymentVoucherImageUrl2(),
-                            serviceOrderDto.getPaymentVoucherImageUrl3(), serviceOrderDto.getPaymentVoucherImageUrl4(), serviceOrderDto.getPaymentVoucherImageUrl5(), serviceOrderDto.getVisaVoucherImageUrl(),
-                            String.valueOf(serviceOrderDto.getReceivable()), String.valueOf(serviceOrderDto.getReceived()), String.valueOf(serviceOrderDto.getPerAmount()), String.valueOf(serviceOrderDto.getAmount()), serviceOrderDto.getCurrency(),
-                             String.valueOf(serviceOrderDto.getExchangeRate()), null, String.valueOf(serviceOrderDto.getAdviserId()), String.valueOf(serviceOrderDto.getMaraId()), String.valueOf(serviceOrderDto.getOfficialId()), serviceOrderDto.getCompletionPhase(), serviceOrderDto.getRemarks(),
-                            serviceOrderDto.getVerifyCode(), request, response);
+                if (ServiceOrderSettlementRules.isSettlementState(state)) {
+                    ServiceOrderDTO saved = serviceOrderService.getServiceOrderById(id);
+                    if (ServiceOrderSettlementRules.isEligible(saved, serviceOrderDAO))
+                        visaOfficialController.addFromServiceOrder(saved);
                 }
             }
         } catch (ServiceException e) {

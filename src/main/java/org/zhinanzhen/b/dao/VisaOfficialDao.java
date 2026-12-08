@@ -19,6 +19,13 @@ public interface VisaOfficialDao {
 
     Integer lockCompletionPhaseOrder(@Param("serviceOrderId") Integer serviceOrderId);
 
+    Integer findVisaIdForOrderForUpdate(@Param("serviceOrderId") Integer serviceOrderId,
+                                       @Param("excludeCode") String excludeCode);
+
+    List<VisaOfficialDO> listForCompletionSettlement(@Param("serviceOrderId") int serviceOrderId);
+
+    int markFirstCompletionSettlement(@Param("id") int id, @Param("serviceOrderId") int serviceOrderId);
+
     int countVisaForOrderAndStageExcludingId(@Param("serviceOrderId") Integer serviceOrderId,
                                              @Param("stage") String stage,
                                              @Param("excludeId") Integer excludeId);

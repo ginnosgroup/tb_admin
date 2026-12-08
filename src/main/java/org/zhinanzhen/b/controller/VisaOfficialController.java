@@ -30,6 +30,7 @@ import org.zhinanzhen.b.dao.ServicePackageDAO;
 import org.zhinanzhen.b.dao.ServicePackagePriceDAO;
 import org.zhinanzhen.b.dao.pojo.*;
 import org.zhinanzhen.b.service.*;
+import org.zhinanzhen.b.service.impl.ServiceOrderSettlementRules;
 import org.zhinanzhen.b.service.pojo.*;
 import org.zhinanzhen.b.service.pojo.ant.Sorter;
 import org.zhinanzhen.tb.controller.ListResponse;
@@ -136,11 +137,46 @@ public class VisaOfficialController extends BaseCommissionOrderController {
         if (newAdviserId != null)
             adviserId = newAdviserId + "";
 
+        super.setPostHeader(response);
+        return createVisaOfficial(userId, applicantBirthday, handlingDate, receiveTypeId, receiveDate,
+                serviceId, serviceOrderId, installment, paymentVoucherImageUrl1, paymentVoucherImageUrl2,
+                paymentVoucherImageUrl3, paymentVoucherImageUrl4, paymentVoucherImageUrl5,
+                visaVoucherImageUrl, receivable, received, perAmount, amount, currency, exchangeRate,
+                invoiceNumber, adviserId, maraId, officialId, completionPhase, remarks, verifyCode);
+    }
+
+    /** Internal Token flow: use persisted order ownership, independent of the caller's session. */
+    public Response<List<VisaOfficialDTO>> addFromServiceOrder(ServiceOrderDTO order) {
+        return createVisaOfficial(String.valueOf(order.getUserId()), null,
+                String.valueOf(System.currentTimeMillis()), String.valueOf(order.getReceiveTypeId()),
+                order.getReceiveDate() == null ? null : String.valueOf(order.getReceiveDate().getTime()),
+                String.valueOf(order.getServiceId()), order.getId(), order.getInstallment(),
+                order.getPaymentVoucherImageUrl1(), order.getPaymentVoucherImageUrl2(),
+                order.getPaymentVoucherImageUrl3(), order.getPaymentVoucherImageUrl4(),
+                order.getPaymentVoucherImageUrl5(), order.getVisaVoucherImageUrl(),
+                String.valueOf(order.getReceivable()), String.valueOf(order.getReceived()),
+                String.valueOf(order.getPerAmount()), String.valueOf(order.getAmount()),
+                order.getCurrency(), String.valueOf(order.getExchangeRate()), null,
+                String.valueOf(order.getAdviserId()), String.valueOf(order.getMaraId()),
+                String.valueOf(order.getOfficialId()), order.getCompletionPhase(), order.getRemarks(),
+                order.getVerifyCode());
+    }
+
+    private Response<List<VisaOfficialDTO>> createVisaOfficial(String userId, String applicantBirthday,
+            String handlingDate, String receiveTypeId, String receiveDate, String serviceId,
+            Integer serviceOrderId, Integer installment, String paymentVoucherImageUrl1,
+            String paymentVoucherImageUrl2, String paymentVoucherImageUrl3, String paymentVoucherImageUrl4,
+            String paymentVoucherImageUrl5, String visaVoucherImageUrl, String receivable,
+            String received, String perAmount, String amount, String currency, String exchangeRate,
+            String invoiceNumber, String adviserId, String maraId, String officialId,
+            String completionPhase, String remarks, String verifyCode) {
         try {
-            super.setPostHeader(response);
             ServiceOrderDTO serviceOrderDto = serviceOrderService.getServiceOrderById(serviceOrderId);
             if (serviceOrderDto == null)
                 return new Response<>(1, "服务订单(ID:" + serviceOrderId + ")不存在!", null);
+            if (!ServiceOrderSettlementRules.isSettlementState(serviceOrderDto.getState())
+                    || !ServiceOrderSettlementRules.isEligible(serviceOrderDto, serviceOrderDAO))
+                return new Response<>(0, "当前订单不参与文案佣金结算。", Collections.emptyList());
             String settlementPhase = StringUtil.isNotEmpty(serviceOrderDto.getCompletionPhase())
                     ? serviceOrderDto.getCompletionPhase() : completionPhase;
             boolean phaseSettlement = StringUtil.isNotEmpty(settlementPhase);

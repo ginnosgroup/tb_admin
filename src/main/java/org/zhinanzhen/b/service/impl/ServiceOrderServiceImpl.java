@@ -408,6 +408,10 @@ public class ServiceOrderServiceImpl extends BaseService implements ServiceOrder
         if (serviceOrderById == null) {
             return 0;
         }
+        if (serviceOrderDto.getState() != null
+                && !serviceOrderDto.getState().equalsIgnoreCase(serviceOrderById.getState()))
+            ServiceOrderSettlementRules.validateStateChange(serviceOrderDto,
+                    serviceOrderDto.getState(), serviceOrderDao);
         ServiceOrderOriginallyDO serviceOrderOriginallyDO = new ServiceOrderOriginallyDO();
         int adviserId = serviceOrderById.getAdviserId();
         int officialId = serviceOrderById.getOfficialId();

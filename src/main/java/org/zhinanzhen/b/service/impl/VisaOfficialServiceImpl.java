@@ -675,12 +675,20 @@ public class VisaOfficialServiceImpl extends BaseService implements VisaOfficial
         }
         if (visaOfficialDao.countVisaByServiceOrderIdAndExcludeCode(visaOfficialDTO.getServiceOrderId(), visaOfficialDTO.getCode()) > 0) {
             ServiceOrderDO serviceOrderById = serviceOrderDAO.getServiceOrderById(visaOfficialDTO.getServiceOrderId());
-            if ("COMPLETE".equalsIgnoreCase(serviceOrderById.getState())) {
+            if (ServiceOrderSettlementRules.isSettlementState(serviceOrderById.getState())) {
                 return serviceOrderById.getId();
             }
             ServiceException se = new ServiceException("已创建过佣金订单,不能重复创建!");
             se.setCode(ErrorCodeEnum.OTHER_ERROR.code());
             throw se;
+        }
+        // Coordinate with Token auto-creation and use a current read after waiting for the lock.
+        visaOfficialDao.lockCompletionPhaseOrder(visaOfficialDTO.getServiceOrderId());
+        if (visaOfficialDao.findVisaIdForOrderForUpdate(visaOfficialDTO.getServiceOrderId(),
+                visaOfficialDTO.getCode()) != null) {
+            if (phaseOrder != null && ServiceOrderSettlementRules.isSettlementState(phaseOrder.getState()))
+                return phaseOrder.getId();
+            throw completionPhaseError("已创建过佣金订单,不能重复创建!");
         }
         boolean suborder = false; // 判断父子订单
         int region = 0; // 判断所属地区 0：澳洲 1：中国
@@ -689,9 +697,12 @@ public class VisaOfficialServiceImpl extends BaseService implements VisaOfficial
         // 判断是否是父子订单
         ServiceOrderDO serviceOrderById = serviceOrderDao.getServiceOrderById(visaOfficialDTO.getServiceOrderId());
         int applicantId = serviceOrderById.getApplicantParentId();
+        if (applicantId <= 0)
+            applicantId = serviceOrderById.getParentId();
         ServiceOrderDO serviceOrderByApplicantId = serviceOrderDao.getServiceOrderById(applicantId);
         if (ObjectUtil.isNotNull(serviceOrderByApplicantId)) {
             suborder = true;
+            serviceOrderById.setApplicantParentId(serviceOrderByApplicantId.getId());
         }
         // 判断当前文案地区为澳洲还是中国
         RegionDO regionById = regionDAO.getRegionById(officialDAO.getOfficialById(visaOfficialDTO.getOfficialId()).getRegionId());
@@ -819,8 +830,15 @@ public class VisaOfficialServiceImpl extends BaseService implements VisaOfficial
                 throw completionPhaseError("重算的佣金订单与服务订单不匹配。");
         }
         if (visaOfficialDao.countVisaForOrderAndStageExcludingId(
-                serviceOrderId, phase.name(), refundUpdate ? dto.getId() : 0) > 0)
+                serviceOrderId, phase.name(), refundUpdate ? dto.getId() : 0) > 0) {
+            if (!refundUpdate && ServiceOrderSettlementRules.isSettlementState(order.getState())) {
+                for (VisaOfficialDTO existing : visaOfficialDao.getAllvisaOfficialByServiceOrderId(serviceOrderId)) {
+                    if (phase.name().equals(existing.getStage()))
+                        return existing.getId();
+                }
+            }
             throw completionPhaseError("该服务订单的" + phase.name() + "阶段已生成文案佣金订单，不能重复生成。");
+        }
 
         OfficialDO official = officialDao.getOfficialById(dto.getOfficialId());
         if (official == null)

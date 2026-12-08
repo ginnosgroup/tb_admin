@@ -643,8 +643,8 @@
             b_service_order
         WHERE
             id IN ( SELECT service_order_id FROM b_service_order_and_manage WHERE service_order_manage_id = #{id, jdbcType=INTEGER} )
-          AND (
-            applicant_parent_id = 0)
+          <!-- 留学多校订单保留父子关系；其他订单仍只取原有的根订单。 -->
+          AND (type = 'OVST' OR applicant_parent_id = 0)
     </select>
     <select id="listserviceOrderManage" resultType="java.lang.Integer">
         SELECT

@@ -184,7 +184,40 @@ public class VisaController extends BaseCommissionOrderController {
 		Integer newAdviserId = getAdviserId(request);
 		if (newAdviserId != null)
 			adviserId = newAdviserId + "";
+		return createVisa(userId, applicantBirthday, handlingDate, receiveTypeId, receiveDate, serviceId,
+				serviceOrderId, serviceorderManageId, installment, paymentVoucherImageUrl1,
+				paymentVoucherImageUrl2, paymentVoucherImageUrl3, paymentVoucherImageUrl4,
+				paymentVoucherImageUrl5, visaVoucherImageUrl, receivable, received, perAmount, amount,
+				currency, exchangeRate, invoiceNumber, adviserId, maraId, officialId, remarks, verifyCode, response);
+	}
 
+	/** Internal Token entry: use the persisted order's adviser, without a session override. */
+	@Transactional(rollbackFor = Exception.class)
+	public Response<List<VisaDTO>> addFromServiceOrder(ServiceOrderDTO order, HttpServletResponse response) {
+		if (order == null || order.getInstallment() <= 0)
+			return new Response<>(1, "服务订单的分期数必须大于0，无法自动创建签证佣金订单。", null);
+		return createVisa(Integer.toString(order.getUserId()), null, Long.toString(System.currentTimeMillis()),
+				Integer.toString(order.getReceiveTypeId()),
+				order.getReceiveDate() == null ? null : Long.toString(order.getReceiveDate().getTime()),
+				Integer.toString(order.getServiceId()), order.getId(), null, order.getInstallment(),
+				order.getPaymentVoucherImageUrl1(), order.getPaymentVoucherImageUrl2(),
+				order.getPaymentVoucherImageUrl3(), order.getPaymentVoucherImageUrl4(),
+				order.getPaymentVoucherImageUrl5(), order.getVisaVoucherImageUrl(),
+				Double.toString(order.getReceivable()), Double.toString(order.getReceived()),
+				Double.toString(order.getPerAmount()), Double.toString(order.getAmount()),
+				order.getCurrency(), Double.toString(order.getExchangeRate()), null,
+				Integer.toString(order.getAdviserId()), Integer.toString(order.getMaraId()),
+				Integer.toString(order.getOfficialId()), order.getRemarks(), order.getVerifyCode(), response);
+	}
+
+	private Response<List<VisaDTO>> createVisa(String userId, String applicantBirthday, String handlingDate,
+			String receiveTypeId, String receiveDate, String serviceId, Integer serviceOrderId,
+			Integer serviceorderManageId, Integer installment, String paymentVoucherImageUrl1,
+			String paymentVoucherImageUrl2, String paymentVoucherImageUrl3, String paymentVoucherImageUrl4,
+			String paymentVoucherImageUrl5, String visaVoucherImageUrl, String receivable, String received,
+			String perAmount, String amount, String currency, String exchangeRate, String invoiceNumber,
+			String adviserId, String maraId, String officialId, String remarks, String verifyCode,
+			HttpServletResponse response) {
 		try {
 			super.setPostHeader(response);
 			// AdminUserLoginInfo adminUserLoginInfo =
