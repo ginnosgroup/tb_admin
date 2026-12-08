@@ -349,4 +349,6 @@ public class ServiceOrderDTO {
 	private String isTransfer; // 是否转学
 
 	private List<ReviewAIDO> reviewAIList;
+
+	private List<ServiceOrderOfferRecognitionDTO> offerRecognitions = new java.util.ArrayList<>();
 }

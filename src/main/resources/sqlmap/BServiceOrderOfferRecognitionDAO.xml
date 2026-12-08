@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.zhinanzhen.b.dao.ServiceOrderOfferRecognitionDAO">
+    <resultMap id="OfferRecord" type="org.zhinanzhen.b.dao.pojo.ServiceOrderOfferRecognitionDO">
+        <id column="id" property="id"/>
+        <result column="file_path" property="filePath"/>
+        <result column="file_name" property="fileName"/>
+        <result column="upload_admin_user_id" property="uploadAdminUserId"/>
+        <result column="recognition_status" property="recognitionStatus"/>
+        <result column="offer_fields_json" property="offerFieldsJson"/>
+        <result column="error_message" property="errorMessage"/>
+        <result column="gmt_create" property="gmtCreate"/>
+        <result column="gmt_modify" property="gmtModify"/>
+    </resultMap>
+    <insert id="add" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO b_service_order_offer_recognition
+            (file_path,file_name,upload_admin_user_id,recognition_status,gmt_create,gmt_modify)
+        VALUES (#{filePath},#{fileName},#{uploadAdminUserId},'PROCESSING',NOW(),NOW())
+    </insert>
+    <update id="complete">
+        UPDATE b_service_order_offer_recognition
+        SET recognition_status=#{status},offer_fields_json=#{fields},error_message=#{error},gmt_modify=NOW()
+        WHERE id=#{id}
+    </update>
+    <delete id="deleteByFilePath">
+        DELETE FROM b_service_order_offer_recognition WHERE file_path=#{filePath}
+    </delete>
+    <select id="listByFilePaths" resultMap="OfferRecord">
+        SELECT r.* FROM b_service_order_offer_recognition r
+        <choose>
+            <when test="paths != null and paths.size() > 0">
+                WHERE r.file_path IN
+                <foreach collection="paths" item="path" open="(" separator="," close=")">#{path}</foreach>
+            </when>
+            <otherwise>WHERE 1=0</otherwise>
+        </choose>
+        ORDER BY r.id DESC
+    </select>
+</mapper>

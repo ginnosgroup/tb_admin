@@ -54,6 +54,8 @@ import org.zhinanzhen.b.dao.pojo.ServiceOrderExportDTO;
 import org.zhinanzhen.b.service.*;
 import org.zhinanzhen.b.service.impl.TokenServiceOrderCommissionFlow;
 import org.zhinanzhen.b.service.impl.TokenServiceOrderReviewFlow;
+import org.zhinanzhen.b.service.impl.VisaVoucherRecognitionService;
+import org.zhinanzhen.b.service.impl.ServiceOrderOfferRecognitionService;
 import org.zhinanzhen.b.service.impl.ServiceOrderSettlementRules;
 import org.zhinanzhen.b.service.pojo.*;
 import org.zhinanzhen.b.service.pojo.ant.Sorter;
@@ -164,6 +166,12 @@ public class ServiceOrderController extends BaseController {
 
     @Resource
     private TokenServiceOrderReviewFlow tokenServiceOrderReviewFlow;
+
+    @Resource
+    private VisaVoucherRecognitionService visaVoucherRecognitionService;
+
+    @Resource
+    private ServiceOrderOfferRecognitionService serviceOrderOfferRecognitionService;
 
     @Resource
     private VisaController visaController;
@@ -282,7 +290,53 @@ public class ServiceOrderController extends BaseController {
     public Response<String> uploadVisaVoucherImage(@RequestParam MultipartFile file, HttpServletRequest request,
                                                    HttpServletResponse response) throws IllegalStateException, IOException {
         super.setPostHeader(response);
-        return super.upload2(file, request.getSession(), "/uploads/visa_voucher_image_url/");
+        AdminUserLoginInfo uploader = getAdminUserLoginInfo(request);
+        if (uploader == null || uploader.getId() <= 0)
+            return new Response<>(1, "请先登录后上传Offer文件。", null);
+        // transferTo may move the multipart temporary file, so snapshot the bytes before storing it.
+        byte[] recognitionBytes = null;
+        String filename = file == null ? null : file.getOriginalFilename();
+        if (file != null && !file.isEmpty() && file.getSize() <= VisaVoucherRecognitionService.MAX_FILE_BYTES) {
+            try {
+                recognitionBytes = file.getBytes();
+            } catch (IOException | RuntimeException e) {
+                log.warn("凭证识别读取文件失败，继续原上传流程, filename={}", filename, e);
+            }
+        } else {
+            log.info("跳过凭证AI识别：文件为空或超过20MB, filename={}", filename);
+        }
+        Response<String> uploaded = super.upload2(file, request.getSession(), "/uploads/visa_voucher_image_url/");
+        if (uploaded.getCode() != 0) return uploaded;
+        final long recordId;
+        try {
+            recordId = serviceOrderOfferRecognitionService.create(uploaded.getData(), filename, uploader.getId());
+        } catch (RuntimeException e) {
+            log.error("Offer上传记录保存失败, url={}", uploaded.getData(), e);
+            super.deleteFile(uploaded.getData());
+            return new Response<>(1, "Offer上传记录保存失败，请重试。", null);
+        }
+        com.fasterxml.jackson.databind.node.ObjectNode fields = null;
+        String status = "SKIPPED";
+        String recognitionError = "文件为空、超过20MB或无法读取识别内容";
+        if (recognitionBytes != null) {
+            try {
+                fields = visaVoucherRecognitionService.recognize(recognitionBytes, filename);
+                status = "SUCCESS";
+                recognitionError = null;
+                log.info("凭证AI识别JSON, url={}, fields={}", uploaded.getData(), fields);
+            } catch (Exception e) {
+                status = "FAILED";
+                recognitionError = e.getMessage() == null ? "AI识别失败" : e.getMessage();
+                log.warn("凭证上传成功，保存AI识别失败状态, url={}", uploaded.getData(), e);
+            }
+        }
+        try {
+            serviceOrderOfferRecognitionService.complete(recordId, fields, status, recognitionError);
+        } catch (RuntimeException e) {
+            log.error("Offer识别结果保存失败, recordId={}", recordId, e);
+            return new Response<>(1, "文件已上传，但Offer识别结果保存失败，请稍后重试。", uploaded.getData());
+        }
+        return uploaded;
     }
 
     @RequestMapping(value = "/upload_invoice_voucher_img", method = RequestMethod.POST)
@@ -419,7 +473,19 @@ public class ServiceOrderController extends BaseController {
     public Response<String> deleteVisaVoucherImg(@RequestParam(value = "offerUrl") String url, HttpServletRequest request,
                                                 HttpServletResponse response) throws IllegalStateException, IOException {
         super.setPostHeader(response);
-        return super.deleteFile(url);
+        if (getAdminUserLoginInfo(request) == null)
+            return new Response<>(1, "请先登录。", null);
+        try {
+            String path = ServiceOrderOfferRecognitionService.normalizePath(url);
+            Response<String> deleted = super.deleteFile(path);
+            if (deleted.getCode() == 0) serviceOrderOfferRecognitionService.deleteByPath(path);
+            return deleted;
+        } catch (IllegalArgumentException e) {
+            return new Response<>(1, e.getMessage(), null);
+        } catch (RuntimeException e) {
+            log.error("Offer识别信息删除失败, url={}", url, e);
+            return new Response<>(1, "Offer识别信息删除失败，请重试。", null);
+        }
     }
 
     @RequestMapping(value = "/upload_contract_data_img", method = RequestMethod.POST)
@@ -2443,6 +2509,7 @@ public class ServiceOrderController extends BaseController {
                  * serviceOrder.setCommissionOrderDTOList(serviceOrderService.
                  * getCommissionOrderList(id));
                  */
+                serviceOrderOfferRecognitionService.attach(list);
                 return new ListResponse<List<ServiceOrderDTO>>(true, pageSize, list.size(), list, "");
             }
             if (StringUtil.isNotEmpty(applicantId)) {
@@ -2486,6 +2553,7 @@ public class ServiceOrderController extends BaseController {
             if (serviceOrderList == null) {
                 serviceOrderList = new ArrayList<>();
             }
+            serviceOrderOfferRecognitionService.attach(serviceOrderList);
             return new ListResponse<List<ServiceOrderDTO>>(true, pageSize, total, serviceOrderList, "");
         } catch (ServiceException e) {
             return new ListResponse<List<ServiceOrderDTO>>(false, pageSize, 0, null, e.getMessage());
@@ -2567,6 +2635,7 @@ public class ServiceOrderController extends BaseController {
             ServiceOrderDTO serviceOrderDto = serviceOrderService.getServiceOrderById(id);
             if (getAdminUserLoginInfo(request) != null && getOfficialId(request) != null)
                 serviceOrderDto.setOfficialNotes(serviceOrderService.listOfficialRemarks(id, getOfficialId(request))); // 写入文案note
+            serviceOrderOfferRecognitionService.attach(Collections.singletonList(serviceOrderDto));
             return new Response<ServiceOrderDTO>(0, serviceOrderDto);
         } catch (ServiceException e) {
             return new Response<ServiceOrderDTO>(1, e.getMessage(), null);

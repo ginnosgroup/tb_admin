@@ -100,6 +100,9 @@ import java.util.zip.ZipOutputStream;
 @Slf4j
 public class ServiceOrderManageController extends BaseController {
 
+    @Resource
+    private org.zhinanzhen.b.service.impl.ServiceOrderOfferRecognitionService serviceOrderOfferRecognitionService;
+
     private static final Logger LOG = LoggerFactory.getLogger(ServiceOrderManageController.class);
     private static final int TOKEN_ADVISER_ID = ServiceOrderTokenAuth.ADVISER_ID;
 
@@ -2715,6 +2718,7 @@ public class ServiceOrderManageController extends BaseController {
                  * serviceOrder.setCommissionOrderDTOList(serviceOrderService.
                  * getCommissionOrderList(id));
                  */
+                serviceOrderOfferRecognitionService.attach(list);
                 return new ListResponse<List<ServiceOrderDTO>>(true, pageSize, list.size(), list, "");
             }
             int total = serviceOrderManageService.countServiceOrder(type, excludeTypeList, excludeState, stateList,
@@ -2740,6 +2744,7 @@ public class ServiceOrderManageController extends BaseController {
             if (serviceOrderList == null) {
                 serviceOrderList = new ArrayList<>();
             }
+            serviceOrderOfferRecognitionService.attach(serviceOrderList);
             return new ListResponse<List<ServiceOrderDTO>>(true, pageSize, total, serviceOrderList, "");
         } catch (ServiceException e) {
             return new ListResponse<List<ServiceOrderDTO>>(false, pageSize, 0, null, e.getMessage());
@@ -2753,8 +2758,11 @@ public class ServiceOrderManageController extends BaseController {
         try {
             super.setGetHeader(response);
             ServiceOrderDTO serviceOrderDto = serviceOrderService.getServiceOrderById(id);
+            if (serviceOrderDto == null)
+                serviceOrderDto = serviceOrderManageService.getServiceOrderById(id);
             if (getAdminUserLoginInfo(request) != null && getOfficialId(request) != null)
                 serviceOrderDto.setOfficialNotes(serviceOrderService.listOfficialRemarks(id, getOfficialId(request))); // 写入文案note
+            serviceOrderOfferRecognitionService.attach(java.util.Collections.singletonList(serviceOrderDto));
             return new Response<ServiceOrderDTO>(0, serviceOrderDto);
         } catch (ServiceException e) {
             return new Response<ServiceOrderDTO>(1, e.getMessage(), null);
