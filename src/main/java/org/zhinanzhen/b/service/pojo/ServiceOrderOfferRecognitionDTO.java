@@ -7,6 +7,7 @@ import lombok.Data;
 @Data
 public class ServiceOrderOfferRecognitionDTO {
     private Long id;
+    private Integer serviceOrderId;
     private String filePath;
     private String fileName;
     private int uploadAdminUserId;

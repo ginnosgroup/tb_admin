@@ -287,29 +287,39 @@ public class ServiceOrderController extends BaseController {
 
     @RequestMapping(value = "/upload_visa_voucher_img", method = RequestMethod.POST)
     @ResponseBody
-    public Response<String> uploadVisaVoucherImage(@RequestParam MultipartFile file, HttpServletRequest request,
+    public Response<String> uploadVisaVoucherImage(@RequestParam MultipartFile file,
+                                                   @RequestParam(value = "aiText", required = false) String aiText,
+                                                   @RequestParam(value = "serviceOrderId", required = false) Integer serviceOrderId,
+                                                   HttpServletRequest request,
                                                    HttpServletResponse response) throws IllegalStateException, IOException {
         super.setPostHeader(response);
         AdminUserLoginInfo uploader = getAdminUserLoginInfo(request);
         if (uploader == null || uploader.getId() <= 0)
-            return new Response<>(1, "请先登录后上传Offer文件。", null);
+            return new Response<>(1, "请先登录后上传文件。", null);
+        boolean recognizeOffer = "yes".equals(aiText);
+        if (recognizeOffer) {
+            if (serviceOrderId == null || serviceOrderId <= 0)
+                return new Response<>(1, "AI识别时必须传入有效的serviceOrderId。", null);
+            if (serviceOrderDAO.getServiceOrderById(serviceOrderId) == null)
+                return new Response<>(1, "服务订单不存在。", null);
+        }
         // transferTo may move the multipart temporary file, so snapshot the bytes before storing it.
         byte[] recognitionBytes = null;
         String filename = file == null ? null : file.getOriginalFilename();
-        if (file != null && !file.isEmpty() && file.getSize() <= VisaVoucherRecognitionService.MAX_FILE_BYTES) {
+        if (recognizeOffer && file != null && !file.isEmpty()
+                && file.getSize() <= VisaVoucherRecognitionService.MAX_FILE_BYTES) {
             try {
                 recognitionBytes = file.getBytes();
             } catch (IOException | RuntimeException e) {
                 log.warn("凭证识别读取文件失败，继续原上传流程, filename={}", filename, e);
             }
-        } else {
+        } else if (recognizeOffer) {
             log.info("跳过凭证AI识别：文件为空或超过20MB, filename={}", filename);
         }
         Response<String> uploaded = super.upload2(file, request.getSession(), "/uploads/visa_voucher_image_url/");
-        if (uploaded.getCode() != 0) return uploaded;
-        final long recordId;
+        if (uploaded.getCode() != 0 || !recognizeOffer) return uploaded;
         try {
-            recordId = serviceOrderOfferRecognitionService.create(uploaded.getData(), filename, uploader.getId());
+            serviceOrderOfferRecognitionService.saveUpload(serviceOrderId, uploaded.getData(), filename, uploader.getId());
         } catch (RuntimeException e) {
             log.error("Offer上传记录保存失败, url={}", uploaded.getData(), e);
             super.deleteFile(uploaded.getData());
@@ -320,10 +330,10 @@ public class ServiceOrderController extends BaseController {
         String recognitionError = "文件为空、超过20MB或无法读取识别内容";
         if (recognitionBytes != null) {
             try {
-                fields = visaVoucherRecognitionService.recognize(recognitionBytes, filename);
+                fields = visaVoucherRecognitionService.recognize(recognitionBytes, filename, serviceOrderId);
                 status = "SUCCESS";
                 recognitionError = null;
-                log.info("凭证AI识别JSON, url={}, fields={}", uploaded.getData(), fields);
+                log.info("凭证AI识别JSON, serviceOrderId={}, url={}, fields={}", serviceOrderId, uploaded.getData(), fields);
             } catch (Exception e) {
                 status = "FAILED";
                 recognitionError = e.getMessage() == null ? "AI识别失败" : e.getMessage();
@@ -331,9 +341,9 @@ public class ServiceOrderController extends BaseController {
             }
         }
         try {
-            serviceOrderOfferRecognitionService.complete(recordId, fields, status, recognitionError);
+            serviceOrderOfferRecognitionService.complete(serviceOrderId, uploaded.getData(), fields, status, recognitionError);
         } catch (RuntimeException e) {
-            log.error("Offer识别结果保存失败, recordId={}", recordId, e);
+            log.error("Offer识别结果保存失败, serviceOrderId={}, url={}", serviceOrderId, uploaded.getData(), e);
             return new Response<>(1, "文件已上传，但Offer识别结果保存失败，请稍后重试。", uploaded.getData());
         }
         return uploaded;
