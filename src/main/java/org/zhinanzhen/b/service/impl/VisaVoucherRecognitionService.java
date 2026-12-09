@@ -1,6 +1,8 @@
 package org.zhinanzhen.b.service.impl;
 
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import javax.annotation.Resource;
 
 import com.fasterxml.jackson.core.JsonParser;
@@ -8,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
 import org.zhinanzhen.b.controller.ChartForAI;
 import org.zhinanzhen.b.dao.SchoolCourseDAO;
 import org.zhinanzhen.b.dao.ServiceOrderDAO;
@@ -26,6 +29,8 @@ public class VisaVoucherRecognitionService {
 
     @Resource
     private ChartForAI chartForAI;
+    @Value("${deepseek.offer.model:deepseek-flash}")
+    private String offerModel = "deepseek-flash";
     @Resource
     private ServiceOrderDAO serviceOrderDAO;
     @Resource
@@ -38,7 +43,7 @@ public class VisaVoucherRecognitionService {
         // SchoolCourseDO course = findOrderCourse(serviceOrderId);
         SchoolCourseDO course = null;
         // Reuse the existing image OCR / PDF text-and-vision extraction and DeepSeek configuration.
-        Response<String> response = chartForAI.analyzeFile(bytes, filename, buildPrompt(course), true);
+        Response<String> response = chartForAI.analyzeFile(bytes, filename, buildPrompt(course), true, offerModel);
         if (response == null || response.getCode() != 0 || response.getData() == null)
             throw new IOException(response == null ? "AI未返回识别结果" : response.getMessage());
         try (JsonParser parser = JSON.getFactory().createParser(response.getData())) {
@@ -73,7 +78,19 @@ public class VisaVoucherRecognitionService {
                     result.putNull("installmentAmount" + i);
                 }
             }
+            // A missing first payment date defaults to the recognized course start date.
+            if (dateValue(result.get("installmentDueDate1")) == null)
+                result.put("installmentDueDate1", dateValue(result.get("startDate")));
             return result;
+        }
+    }
+
+    private static String dateValue(JsonNode value) {
+        if (value == null || !value.isTextual()) return null;
+        try {
+            return LocalDate.parse(value.asText().trim()).toString();
+        } catch (DateTimeParseException e) {
+            return null;
         }
     }
 
@@ -163,9 +180,13 @@ public class VisaVoucherRecognitionService {
                 + "即使各期金额不相等，也必须分别返回，不能取平均数，不能把总学费填到各期金额。"
                 + "目标课程没有分期时，installment按1期处理，并提取installmentDueDate1及该期明确的纯学费installmentAmount1。"
                 + "无法确认目标课程或分期安排不完整导致无法确定期数时，installment返回null；"
-                + "未使用或无法识别的截止日期、每期金额分别返回null。"
-                + "截止条件仅写接受Offer时、开课前若干天等而没有可确认的具体日期时，该期日期为null，"
-                + "仍保留能识别的金额；不能根据开课日或每隔28天推算，也不能自行将百分比换算为金额。\n"
+                + "首期付款日期优先使用文件明确列出的具体日期；如果没有明确首期付款日期，"
+                + "installmentDueDate1使用目标课程开始日期startDate，不能覆盖已明确列出的首期付款日期。"
+                + "课程开始日期也无法识别时，installmentDueDate1返回null。"
+                + "其他未使用或无法识别的截止日期、每期金额分别返回null。"
+                + "截止条件仅写接受Offer时、开课前若干天等而没有可确认的具体日期时，"
+                + "首期按上述课程开始日期规则处理，其他各期日期为null，仍保留能识别的金额；"
+                + "除首期使用课程开始日期外，不推算其他付款日期，也不能自行将百分比换算为金额。\n"
                 + "5. tuitionFee为目标课程总学费，perTermTuitionFee为目标课程每学期学费，"
                 + "仅提取明确的澳币学费金额，排除注册费、材料费、保险等杂费，不能拿套餐总价或含杂费金额代替，"
                 + "不能用总学费除以分期数推算学期学费。付款分期不等于学期，"

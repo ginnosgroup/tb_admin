@@ -191,6 +191,11 @@ public class ChartForAI {
      * @param jsonMode true时要求DeepSeek只返回合法JSON对象
      */
     public Response<String> analyzeFile(byte[] fileBytes, String filename, String question, boolean jsonMode) {
+        return analyzeFile(fileBytes, filename, question, jsonMode, null);
+    }
+
+    /** Allows an individual business flow to choose its model without changing the shared default. */
+    public Response<String> analyzeFile(byte[] fileBytes, String filename, String question, boolean jsonMode, String model) {
         if (deepSeekApiKey == null || deepSeekApiKey.trim().isEmpty()) {
             return new Response<String>(1, "请先在application.properties中填写deepseek.pdf.api.key", null);
         }
@@ -203,8 +208,8 @@ public class ChartForAI {
                 if (StringUtils.isBlank(imageText)) {
                     return new Response<String>(1, "未从图片中识别到文字", null);
                 }
-                result = requestDeepSeek(resolveQuestion(question)
-                        + "\n\n以下是从图片OCR中提取的文字内容：\n" + truncateOcrText(imageText), jsonMode);
+                result = requestDeepSeekWithModel(resolveQuestion(question)
+                        + "\n\n以下是从图片OCR中提取的文字内容：\n" + truncateOcrText(imageText), jsonMode, model);
                 sourceText = imageText;
             } else if (isPdf(fileBytes)) {
                 String pdfText = extractAiPdfText(fileBytes);
@@ -212,8 +217,8 @@ public class ChartForAI {
                     return new Response<String>(1,
                             "未从PDF中识别到文字内容，文件可能是空白页或扫描质量过低，请重新上传", null);
                 }
-                result = requestDeepSeek(resolveQuestion(question)
-                        + "\n\n以下是从PDF中提取的文字内容：\n" + pdfText, jsonMode);
+                result = requestDeepSeekWithModel(resolveQuestion(question)
+                        + "\n\n以下是从PDF中提取的文字内容：\n" + pdfText, jsonMode, model);
                 sourceText = pdfText;
             } else {
                 return new Response<String>(1, "仅支持图片或PDF文件", null);
@@ -296,7 +301,16 @@ public class ChartForAI {
      * @param content user消息的纯文本内容
      * @param jsonMode 是否要求返回 JSON（response_format = json_object）
      */
+    private String requestDeepSeekWithModel(String content, boolean jsonMode, String model) throws IOException {
+        return StringUtils.isBlank(model) ? requestDeepSeek(content, jsonMode)
+                : requestDeepSeek(content, jsonMode, model);
+    }
+
     protected String requestDeepSeek(String content, boolean jsonMode) throws IOException {
+        return requestDeepSeek(content, jsonMode, deepSeekModel);
+    }
+
+    protected String requestDeepSeek(String content, boolean jsonMode, String model) throws IOException {
         JSONObject userMessage = new JSONObject();
         userMessage.put("role", "user");
         userMessage.put("content", content);
@@ -308,7 +322,7 @@ public class ChartForAI {
         thinking.put("type", "disabled");
 
         JSONObject requestJson = new JSONObject();
-        requestJson.put("model", deepSeekModel);
+        requestJson.put("model", StringUtils.isBlank(model) ? deepSeekModel : model);
         requestJson.put("messages", messages);
         requestJson.put("thinking", thinking);
         requestJson.put("stream", false);
