@@ -1423,7 +1423,7 @@ public class ServiceOrderController extends BaseController {
                     }
                 }
             }
-            if (state != null) {
+            if (state != null && !state.equalsIgnoreCase(serviceOrderDto.getState())) {
                 ServiceOrderSettlementRules.validateStateChange(serviceOrderDto, state, serviceOrderDAO);
                 serviceOrderDto.setState(state);
             }

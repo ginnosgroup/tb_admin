@@ -16,7 +16,9 @@ public final class ServiceOrderSettlementRules {
 
     public static void validateStateChange(ServiceOrderDTO order, String state, ServiceOrderDAO dao)
             throws ServiceException {
-        if (state == null || "PENDING".equalsIgnoreCase(state) || "REVIEW".equalsIgnoreCase(state))
+        // 留学父子订单按留学流程流转，不适用签证父单的状态限制。
+        if (state == null || "PENDING".equalsIgnoreCase(state) || "REVIEW".equalsIgnoreCase(state)
+                || "OVST".equalsIgnoreCase(order.getType()))
             return;
         if (isParentOrder(order, dao)) {
             ServiceException error = new ServiceException("父订单仅允许修改为PENDING或REVIEW，请操作对应子订单。");

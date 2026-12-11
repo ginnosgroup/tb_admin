@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.zhinanzhen.b.dao.VisaOfficialDao;
 import org.zhinanzhen.b.dao.ServiceOrderDAO;
+import org.zhinanzhen.b.dao.pojo.ServiceOrderDO;
 import org.zhinanzhen.b.service.ServiceOrderService;
 import org.zhinanzhen.b.service.pojo.ServiceOrderDTO;
 import org.zhinanzhen.b.service.pojo.VisaOfficialDTO;
@@ -32,13 +33,18 @@ public class TokenServiceOrderCommissionFlow {
         // All Token retries for this order share the database lock, including across JVMs.
         if (visaOfficialDao.lockCompletionPhaseOrder(id) == null)
             throw failure("服务订单不存在,修改失败.");
+        ServiceOrderDO previousOrder = serviceOrderDao.getServiceOrderById(id);
+        if (previousOrder == null)
+            throw failure("服务订单不存在,修改失败.");
+        String previousState = previousOrder.getState();
         Response<Integer> result = update.get();
         if (result == null || result.getCode() != 0)
             throw failure(result == null ? "服务订单修改失败。" : result.getMessage());
         ServiceOrderDTO order = serviceOrderService.getServiceOrderById(id);
         if (order == null)
             throw failure("服务订单不存在,修改失败.");
-        ServiceOrderSettlementRules.validateStateChange(order, order.getState(), serviceOrderDao);
+        if (order.getState() != null && !order.getState().equalsIgnoreCase(previousState))
+            ServiceOrderSettlementRules.validateStateChange(order, order.getState(), serviceOrderDao);
         if (!isCommissionState(order.getState()) || !ServiceOrderSettlementRules.isEligible(order, serviceOrderDao))
             return result;
         if (order.getOfficialId() <= 0)
