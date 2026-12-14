@@ -2320,6 +2320,11 @@ public class VisaOfficialServiceImpl extends BaseService implements VisaOfficial
     }
 
     @Override
+    public int updateHandlingDateByServiceOrderId(int serviceOrderId, Date handlingDate) {
+        return visaOfficialDao.updateHandlingDateByServiceOrderId(serviceOrderId, handlingDate);
+    }
+
+    @Override
     public void visaServiceupdateVisaOfficial(VisaOfficialDO visaOfficialDO1) {
         visaOfficialDao.updateVisaOfficial(visaOfficialDO1);
     }

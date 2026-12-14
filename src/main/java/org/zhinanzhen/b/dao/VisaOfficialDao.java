@@ -89,6 +89,9 @@ public interface VisaOfficialDao {
 
     int updateHandlingDate(@Param("id")Integer id,
                            @Param("handlingDate") Date handlingDate);
+
+    int updateHandlingDateByServiceOrderId(@Param("serviceOrderId") int serviceOrderId,
+                                          @Param("handlingDate") Date handlingDate);
     
 	int updateMerged(@Param("id") Integer id, @Param("isMerged") boolean isMerged);
 

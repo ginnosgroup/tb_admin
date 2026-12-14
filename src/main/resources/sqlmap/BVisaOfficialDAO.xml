@@ -186,6 +186,12 @@
         where id = #{id}
     </update>
     
+    <update id="updateHandlingDateByServiceOrderId">
+        UPDATE b_visa_official
+        SET handling_date = #{handlingDate,jdbcType=TIMESTAMP}, gmt_modify = now()
+        WHERE service_order_id = #{serviceOrderId}
+    </update>
+
     <update id="updateMerged">
         UPDATE b_visa_official
         SET gmt_modify = now(), is_merged = #{isMerged}

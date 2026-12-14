@@ -43,6 +43,8 @@ public interface VisaOfficialService {
 
     void visaServiceupdateHandlingDate(int id, Date handlingDate);
 
+    int updateHandlingDateByServiceOrderId(int serviceOrderId, Date handlingDate);
+
     void visaServiceupdateVisaOfficial(VisaOfficialDO visaOfficialDO1);
 
 

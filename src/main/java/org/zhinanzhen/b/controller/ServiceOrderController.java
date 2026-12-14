@@ -4980,6 +4980,8 @@ public class ServiceOrderController extends BaseController {
             if (ObjectUtil.isNull(serviceOrderDto)) {
                 return new Response<ServiceOrderDTO>(1, "服务订单不存在:" + id, null);
             }
+            boolean completing = "COMPLETE".equalsIgnoreCase(state)
+                    && !"COMPLETE".equalsIgnoreCase(serviceOrderDto.getState());
             ServiceOrderSettlementRules.validateStateChange(serviceOrderDto, state, serviceOrderDAO);
             if ("COMPLETE".equals(state) && "OVST".equals(serviceOrderDto.getType()) && StringUtil.isEmpty(stateMark)) {
                 if (StringUtil.isEmpty(offerType)) {
@@ -5032,8 +5034,14 @@ public class ServiceOrderController extends BaseController {
 
             context = workflowStarter.process(workflow, context);
             log.info("步骤耗时----------------------" + (System.currentTimeMillis() - l));
-            if (context.getParameter("response") != null)
-                return (Response<ServiceOrderDTO>) context.getParameter("response");
+            Response<ServiceOrderDTO> flowResponse = (Response<ServiceOrderDTO>) context.getParameter("response");
+            if (flowResponse != null && flowResponse.getCode() != 0)
+                return flowResponse;
+            // 完成流程可能新增分期佣金，待流程成功后统一同步所有期次的日期。
+            if (completing)
+                visaOfficialService.updateHandlingDateByServiceOrderId(id, new Date());
+            if (flowResponse != null)
+                return flowResponse;
 			else {
 				// 父订单提交REVIEW时，同步所有直接子订单，并按子订单ID通知文案。
 				boolean childOrdersNotified = false;
