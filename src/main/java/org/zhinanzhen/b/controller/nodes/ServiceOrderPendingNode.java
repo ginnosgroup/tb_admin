@@ -65,13 +65,13 @@ public class ServiceOrderPendingNode extends SONode {
 				if (order == null || order.getGmtCreate() == null) {
 					context.putParameter("response", new Response<ServiceOrderDTO>(1,
 							"服务订单不存在或创建时间为空，无法撤回。", null));
-					return null;
+					return context;
 				}
 				YearMonth createdMonth = YearMonth.from(order.getGmtCreate().toInstant().atZone(ZoneId.systemDefault()));
 				if (!createdMonth.equals(YearMonth.now())) {
 					context.putParameter("response", new Response<ServiceOrderDTO>(1,
 							"仅允许撤回当月创建的服务订单，该订单创建于" + createdMonth + "，不允许跨年月撤回。", null));
-					return null;
+					return context;
 				}
 			}
 			if (visaDao == null) {
@@ -88,7 +88,7 @@ public class ServiceOrderPendingNode extends SONode {
 								visa.getState());
 						context.putParameter("response", new Response<ServiceOrderDTO>(1,
 								"该服务订单的佣金订单(ID:" + visa.getId() + ")已结算完成，不允许驳回或撤回。", null));
-						return null;
+						return context;
 					}
 				}
 			}
@@ -96,7 +96,7 @@ public class ServiceOrderPendingNode extends SONode {
 			log.error("回退前校验佣金订单异常:serviceOrderId=" + serviceOrderId, e);
 			context.putParameter("response", new Response<ServiceOrderDTO>(1,
 					"回退前校验佣金订单失败:" + e.getClass().getSimpleName() + ":" + e.getMessage(), null));
-			return null;
+			return context;
 		}
 		context.putParameter("stateMark2", "Retracted");
 		return context;
@@ -108,6 +108,9 @@ public class ServiceOrderPendingNode extends SONode {
 	 */
 	@Override
 	protected boolean saveNode(Context context) {
+		Response<?> response = (Response<?>) context.getParameter("response");
+		if (response != null && response.getCode() != 0)
+			return true;
 		if (!super.saveNode(context))
 			return false;
 		if (visaDao == null)

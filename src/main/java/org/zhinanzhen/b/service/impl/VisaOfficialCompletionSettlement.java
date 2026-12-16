@@ -88,9 +88,6 @@ public class VisaOfficialCompletionSettlement {
 
         if (visaOfficialDao.addVisa(second) <= 0)
             throw failure("长期签证第二期文案佣金订单创建失败。");
-        if (first.getHandlingDate() != null
-                && visaOfficialDao.updateHandlingDate(second.getId(), first.getHandlingDate()) <= 0)
-            throw failure("长期签证第二期文案佣金日期保存失败。");
         for (VisaOfficialDO visa : existing) {
             if (visaOfficialDao.markFirstCompletionSettlement(visa.getId(), order.getId()) <= 0)
                 throw failure("长期签证第一期文案佣金状态保存失败。");
