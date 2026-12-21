@@ -7,9 +7,11 @@ import com.ikasoa.core.ErrorCodeEnum;
 import com.ikasoa.core.utils.ObjectUtil;
 import com.ikasoa.core.utils.StringUtil;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.hssf.usermodel.HSSFCell;
 import org.apache.poi.hssf.usermodel.HSSFRow;
 import org.apache.poi.hssf.usermodel.HSSFSheet;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
+import org.apache.poi.ss.usermodel.Row;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -142,22 +144,61 @@ public class VisaOfficialCheck {
             calendar.set(Calendar.SECOND, 59);
 
             String endStr = sdf.format(calendar.getTime());
-            List<Integer> regionIdList = new ArrayList<>();
-            regionIdList.add(1000034);
             List<VisaOfficialDTO> officialList = visaOfficialService.listVisaForDown(null, null, null, startStr, endStr, null,
                     null, null, null, null, null);
-            int i = 1;
-            //获取模板
-            InputStream is = this.getClass().getResourceAsStream("/officialVisa.xls");
-            HSSFWorkbook wb = new HSSFWorkbook(is);
+            writeVisaOfficialExcel(excelFile, officialList == null ? Collections.emptyList() : officialList, sdf);
+
+            // 定时任务才发送邮件，手动测试只导出文件。
+            if (sendEmail) {
+                SendEmailUtil.sendExcel(
+                        "jacey.ji@zhinanzhen.org",
+                        "VISA 报告",
+                        "附件为最新生成的 VISA 报告，请查阅。",
+                        excelFile
+                );
+                SendEmailUtil.sendExcel(
+                        "vera.tang@zhinanzhen.org",
+                        "VISA 报告",
+                        "附件为最新生成的 VISA 报告，请查阅。",
+                        excelFile
+                );
+            }
+        } catch (Exception e) {
+            log.error("visaOfficialExcel 定时任务执行失败: {}", e.getMessage(), e);
+        }
+    }
+
+    private void writeVisaOfficialExcel(File excelFile, List<VisaOfficialDTO> officialList, SimpleDateFormat sdf)
+            throws IOException, ServiceException {
+        try (InputStream template = getClass().getResourceAsStream("/officialVisa.xls");
+                HSSFWorkbook wb = new HSSFWorkbook(template)) {
             HSSFSheet sheet = wb.getSheetAt(0);
-            String servicePackageType = "";
+            HSSFRow header = sheet.getRow(0);
+            // 在“买保险”后插入保险公司名称，保留后续列的表头和列宽。
+            for (int column = header.getLastCellNum() - 1; column >= 29; column--) {
+                HSSFCell source = header.getCell(column);
+                HSSFCell target = header.getCell(column + 1, Row.MissingCellPolicy.CREATE_NULL_AS_BLANK);
+                target.setCellValue(source.getStringCellValue());
+                target.setCellStyle(source.getCellStyle());
+                sheet.setColumnWidth(column + 1, sheet.getColumnWidth(column));
+            }
+            HSSFCell insuranceHeader = header.getCell(29);
+            insuranceHeader.setCellValue("保险公司名称");
+            insuranceHeader.setCellStyle(header.getCell(28).getCellStyle());
+            sheet.setColumnWidth(29, 18 * 256);
+            HSSFCell assessmentHeader = header.createCell(37);
+            assessmentHeader.setCellValue("职评评估机构");
+            assessmentHeader.setCellStyle(header.getCell(36).getCellStyle());
+            sheet.setColumnWidth(37, 25 * 256);
+
+            int rowIndex = 1;
             List<ServicePackagePriceDO> servicePackagePriceDOS = servicePackagePriceDAO.list(null, null, 0, 999);
             Map<Integer, ServicePackagePriceDO> servicePackagePriceDOMap = servicePackagePriceDOS.stream().collect(Collectors.toMap(ServicePackagePriceDO::getServiceId, Function.identity()));
 
             for (VisaOfficialDTO visaDTO : officialList) {
                 // 先检查父订单再创建Excel行，避免跳过时留下不完整的数据。
-                int applicantParentId = visaDTO.getServiceOrder().getApplicantParentId();
+                ServiceOrderDTO order = visaDTO.getServiceOrder();
+                int applicantParentId = order.getApplicantParentId();
                 ServiceOrderDTO parentServiceOrder = null;
                 if (applicantParentId > 0) {
                     parentServiceOrder = serviceOrderService.getServiceOrderById(applicantParentId);
@@ -167,25 +208,38 @@ public class VisaOfficialCheck {
                         continue;
                     }
                 }
-                HSSFRow row = sheet.createRow(i);
+                ServiceOrderDTO orderDetails = serviceOrderService.getServiceOrderById(visaDTO.getServiceOrderId());
+                if (orderDetails == null) {
+                    orderDetails = order;
+                }
+                Integer parentOrderId = visaDTO.getParentIdNew();
+                if (parentOrderId == null) {
+                    parentOrderId = orderDetails.getParentIdNew();
+                }
+
+                HSSFRow row = sheet.createRow(rowIndex++);
                 row.createCell(0).setCellValue(visaDTO.getId());
                 row.createCell(1).setCellValue(visaDTO.getServiceOrderId());
-                row.createCell(2).setCellValue(visaDTO.getHandlingDate() == null ? "" : sdf.format(visaDTO.getHandlingDate()));
-                row.createCell(3).setCellValue(sdf.format(visaDTO.getServiceOrder().getGmtCreate()));
-                row.createCell(4).setCellValue(visaDTO.getUserName());
+                HSSFCell parentOrderCell = row.createCell(2);
+                if (parentOrderId != null && parentOrderId > 0) {
+                    parentOrderCell.setCellValue(parentOrderId);
+                } else if (applicantParentId > 0) {
+                    parentOrderCell.setCellValue(applicantParentId);
+                }
+                row.createCell(3).setCellValue(visaDTO.getHandlingDate() == null ? "" : sdf.format(visaDTO.getHandlingDate()));
+                row.createCell(4).setCellValue(sdf.format(order.getGmtCreate()));
+                row.createCell(5).setCellValue(visaDTO.getUserName());
                 String applicantFullName = (visaDTO.getApplicant() != null && !visaDTO.getApplicant().isEmpty())
                         ? StringUtil.merge(visaDTO.getApplicant().get(0).getFirstname(), " ", visaDTO.getApplicant().get(0).getSurname()) : "";
-                row.createCell(5).setCellValue(applicantFullName);
-                row.createCell(6).setCellValue(visaDTO.getReceiveDate() == null ? "" : sdf.format(visaDTO.getReceiveDate()));
-                row.createCell(7).setCellValue(visaDTO.getCurrency());
-                row.createCell(8).setCellValue(visaDTO.getExchangeRate());
-                row.createCell(9).setCellValue(visaDTO.getReceiveTypeName());
-//                if (ObjectUtil.isNotNull(visaDTO.getServiceOrder().getServicePackage()) && visaDTO.getServiceOrder().getApplicantParentId() > 0) {
-//                    servicePackageType = "-" + visaDTO.getServiceOrder().getServicePackage().getType();
-//                }
-                System.out.println("当前id--------------------------" + visaDTO.getId());
+                row.createCell(6).setCellValue(applicantFullName);
+                row.createCell(7).setCellValue(visaDTO.getReceiveDate() == null ? "" : sdf.format(visaDTO.getReceiveDate()));
+                row.createCell(8).setCellValue(visaDTO.getCurrency());
+                row.createCell(9).setCellValue(visaDTO.getExchangeRate());
+                row.createCell(10).setCellValue(visaDTO.getReceiveTypeName());
+
+                String servicePackageType = "";
                 if (parentServiceOrder != null && "SIV".equals(parentServiceOrder.getType())) {
-                    String type = visaDTO.getServiceOrder().getServicePackage().getType();
+                    String type = order.getServicePackage().getType();
                     switch (type) {
                         case "CA":
                             type = "职业评估";
@@ -203,115 +257,83 @@ public class VisaOfficialCheck {
                             type = "州担";
                             break;
                         default:
-                            type = type;
+                            break;
                     }
                     if ("EOI".equalsIgnoreCase(type)) {
-                        ServiceDO serviceById = serviceDAO.getServiceById(visaDTO.getServiceOrder().getServicePackage().getServiceId());
+                        ServiceDO serviceById = serviceDAO.getServiceById(order.getServicePackage().getServiceId());
                         type = type + "-" + serviceById.getCode();
                     }
                     servicePackageType = "-" + type;
-//                    servicePackageType = "-" + visaDTO.getServiceOrder().getServicePackage().getType();
                 }
-                row.createCell(10).setCellValue(StringUtil.merge(visaDTO.getServiceOrder().getService().getName(), "-", visaDTO.getServiceCode(), servicePackageType));
-                servicePackageType = "";
+                row.createCell(11).setCellValue(StringUtil.merge(order.getService().getName(), "-", visaDTO.getServiceCode(), servicePackageType));
                 ServicePackagePriceDO servicePackagePriceDO = servicePackagePriceDOMap.get(visaDTO.getServiceId());
+                HSSFCell servicePriceCell = row.createCell(12);
                 if (ObjectUtil.isNotNull(servicePackagePriceDO)) {
-                    row.createCell(11).setCellValue(servicePackagePriceDO.getMaxPrice());
+                    servicePriceCell.setCellValue(servicePackagePriceDO.getMaxPrice());
                 }
-                row.createCell(12).setCellValue(visaDTO.getAdviserName());
-                row.createCell(13).setCellValue(visaDTO.getOfficialName());
-                row.createCell(14).setCellValue(visaDTO.getMaraName() == null ? "" : visaDTO.getMaraName());
-                row.createCell(15).setCellValue(visaDTO.getTotalPerAmountAUD());
-                row.createCell(16).setCellValue(visaDTO.getTotalAmountCNY());
-                row.createCell(17).setCellValue(visaDTO.getPredictCommissionAmount() + "");
-                row.createCell(18).setCellValue(visaDTO.getCommissionAmount() == null ? "" : visaDTO.getCommissionAmount() + "");
-                row.createCell(19).setCellValue(visaDTO.getPredictCommission() == null ? "" : visaDTO.getPredictCommission() + "");
-                row.createCell(20).setCellValue(visaDTO.getPredictCommissionCNY() == null ? "" : visaDTO.getPredictCommissionCNY() + "");
-                double extraAmount = 0.00;
-                extraAmount = visaDTO.getExtraAmount() == null ? 0 : visaDTO.getExtraAmount();
-                row.createCell(21).setCellValue(extraAmount);
-                if (extraAmount == 0) {
-                    row.createCell(22).setCellValue(0);
-                } else {
-                    double basicAmount = 0.00;
-                    basicAmount = visaDTO.getCommissionAmount() - visaDTO.getExtraAmount();
-                    if (basicAmount < 0) {
-                        basicAmount = 0.00;
-                    }
-                    row.createCell(22).setCellValue(basicAmount);
-                }
-                ServiceOrderDTO serviceOrderById = serviceOrderService.getServiceOrderById(visaDTO.getServiceOrderId());
+                row.createCell(13).setCellValue(visaDTO.getAdviserName());
+                row.createCell(14).setCellValue(visaDTO.getOfficialName());
+                row.createCell(15).setCellValue(visaDTO.getMaraName() == null ? "" : visaDTO.getMaraName());
+                row.createCell(16).setCellValue(visaDTO.getTotalPerAmountAUD());
+                row.createCell(17).setCellValue(visaDTO.getTotalAmountCNY());
+                row.createCell(18).setCellValue(visaDTO.getPredictCommissionAmount() + "");
+                row.createCell(19).setCellValue(visaDTO.getCommissionAmount() == null ? "" : visaDTO.getCommissionAmount() + "");
+                row.createCell(20).setCellValue(visaDTO.getPredictCommission() == null ? "" : visaDTO.getPredictCommission() + "");
+                row.createCell(21).setCellValue(visaDTO.getPredictCommissionCNY() == null ? "" : visaDTO.getPredictCommissionCNY() + "");
+                double extraAmount = visaDTO.getExtraAmount() == null ? 0 : visaDTO.getExtraAmount();
+                row.createCell(22).setCellValue(extraAmount);
+                double basicAmount = extraAmount == 0 || visaDTO.getCommissionAmount() == null
+                        ? 0 : Math.max(0, visaDTO.getCommissionAmount() - extraAmount);
+                row.createCell(23).setCellValue(basicAmount);
+
                 double additionalAmount2A = 0.00; // 带配偶
                 double additionalAmountXA = 0.00; // 带孩子
-                ServiceDO serviceById = serviceDAO.getServiceById(serviceOrderById.getServiceId());
+                ServiceDO serviceById = serviceDAO.getServiceById(orderDetails.getServiceId());
                 if (ObjectUtil.isNotNull(serviceById) && serviceById.getCode().contains("500")) {
-                    if ("2A".equalsIgnoreCase(serviceOrderById.getPeopleType())) {
+                    if ("2A".equalsIgnoreCase(orderDetails.getPeopleType())) {
                         additionalAmount2A = 50.00;
                     }
-                    if ("XA".equalsIgnoreCase(serviceOrderById.getPeopleType())) {
+                    if ("XA".equalsIgnoreCase(orderDetails.getPeopleType())) {
                         additionalAmountXA = 25.00;
                     }
-                    if ("XB".equalsIgnoreCase(serviceOrderById.getPeopleType())) {
+                    if ("XB".equalsIgnoreCase(orderDetails.getPeopleType())) {
                         additionalAmount2A = 50.00;
                         additionalAmountXA = 25.00;
                     }
                 }
-                row.createCell(23).setCellValue(additionalAmountXA);
-                row.createCell(24).setCellValue(additionalAmount2A);
-                row.createCell(25).setCellValue(additionalAmountXA / visaDTO.getExchangeRate());
-                row.createCell(26).setCellValue(additionalAmount2A / visaDTO.getExchangeRate());
-                String isInsuranceCompany = serviceOrderById.getIsInsuranceCompany();
-                row.createCell(27).setCellValue(isInsuranceCompany == null ? "" : ("1".equalsIgnoreCase(isInsuranceCompany) ? "是" : "否"));
-                row.createCell(28).setCellValue(visaDTO.getPredictCommissionCNY() == null ? 0 : visaDTO.getPredictCommissionCNY());
-                row.createCell(29).setCellValue(visaDTO.getPredictCommission() == null ? 0 : visaDTO.getPredictCommission());
-                row.createCell(30).setCellValue(visaDTO.getRefundAmount());
-                row.createCell(31).setCellValue(visaDTO.getBingDingAmount());
-                row.createCell(32).setCellValue(visaDTO.isMerged() ? "是" : "否");
+                row.createCell(24).setCellValue(additionalAmountXA);
+                row.createCell(25).setCellValue(additionalAmount2A);
+                row.createCell(26).setCellValue(additionalAmountXA / visaDTO.getExchangeRate());
+                row.createCell(27).setCellValue(additionalAmount2A / visaDTO.getExchangeRate());
+                String isInsuranceCompany = orderDetails.getIsInsuranceCompany();
+                row.createCell(28).setCellValue(isInsuranceCompany == null ? "" : ("1".equalsIgnoreCase(isInsuranceCompany) ? "是" : "否"));
+                InsuranceCompanyDO insuranceCompany = orderDetails.getInsuranceCompanyDO();
+                row.createCell(29).setCellValue(insuranceCompany == null ? "" : insuranceCompany.getName());
+                row.createCell(30).setCellValue(visaDTO.getPredictCommissionCNY() == null ? 0 : visaDTO.getPredictCommissionCNY());
+                row.createCell(31).setCellValue(visaDTO.getPredictCommission() == null ? 0 : visaDTO.getPredictCommission());
+                row.createCell(32).setCellValue(visaDTO.getRefundAmount());
+                row.createCell(33).setCellValue(visaDTO.getBingDingAmount());
+                row.createCell(34).setCellValue(visaDTO.isMerged() ? "是" : "否");
                 String states = visaDTO.getState() == null ? "" : visaDTO.getState();
                 if (states.equalsIgnoreCase("REVIEW"))
                     states = "待确认";
-                row.createCell(33).setCellValue(states.equalsIgnoreCase("COMPLETE") ? "已确认" : states);
-                row.createCell(34).setCellValue(visaDTO.getStage() == null ? "" : visaDTO.getStage());
-                i++;
+                row.createCell(35).setCellValue(states.equalsIgnoreCase("COMPLETE") ? "已确认" : states);
+                String settlementPhase = StringUtil.isNotEmpty(visaDTO.getStage()) ? visaDTO.getStage()
+                        : orderDetails.getCompletionPhase();
+                row.createCell(36).setCellValue(settlementPhase == null ? "" : settlementPhase);
+                String assessmentInstitution = orderDetails.getAssessmentInstitution();
+                row.createCell(37).setCellValue(assessmentInstitution == null ? "" : assessmentInstitution);
             }
-            // 1. 保存文件（使用 .xls 扩展名）
+
             File parentDirectory = excelFile.getParentFile();
-            if (parentDirectory != null && !parentDirectory.exists() && !parentDirectory.mkdirs()) {
+            if (parentDirectory != null && !parentDirectory.isDirectory()
+                    && !parentDirectory.mkdirs() && !parentDirectory.isDirectory()) {
                 throw new IOException("无法创建Excel导出目录: " + parentDirectory.getAbsolutePath());
             }
 
             try (FileOutputStream out = new FileOutputStream(excelFile)) {
                 wb.write(out);
-                out.flush();
-                System.out.println("文件已保存至: " + excelFile.getAbsolutePath());
-            } catch (IOException e) {
-                e.printStackTrace();
-                throw new RuntimeException("Excel 文件保存失败");
-            } finally {
-                try {
-                    wb.close();
-                } catch (IOException e) {
-                    e.printStackTrace();
-                }
             }
-
-            // 3. 定时任务才发送邮件；手动测试只导出文件。
-            if (sendEmail) {
-                SendEmailUtil.sendExcel(
-                        "jacey.ji@zhinanzhen.org",
-                        "VISA 报告",
-                        "附件为最新生成的 VISA 报告，请查阅。",
-                        excelFile
-                );
-                SendEmailUtil.sendExcel(
-                        "vera.tang@zhinanzhen.org",
-                        "VISA 报告",
-                        "附件为最新生成的 VISA 报告，请查阅。",
-                        excelFile
-                );
-            }
-        } catch (Exception e) {
-            log.error("visaOfficialExcel 定时任务执行失败: {}", e.getMessage(), e);
         }
     }
 
