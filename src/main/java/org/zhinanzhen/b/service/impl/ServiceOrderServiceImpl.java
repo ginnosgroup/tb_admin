@@ -13,6 +13,7 @@ import lombok.Data;
 import org.apache.commons.lang.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.util.HtmlUtils;
 import org.zhinanzhen.b.config.GlobalThreadPool;
 import org.zhinanzhen.b.config.ServiceOrderBatchContext;
 import org.zhinanzhen.b.config.ServiceOrderBatchLoader;
@@ -2122,11 +2123,13 @@ public class ServiceOrderServiceImpl extends BaseService implements ServiceOrder
             if ("REVIEW".equals(state)) { // 给文案发邮件提醒，这时adviserState为REVIEW,officialState为NULL
                 String title = ("VISA".equalsIgnoreCase(serviceOrderDoT.getType()) && assessDO != null) ? StringUtil.merge
                         (serviceOrderMailDetail.getTitle(), " -", assessDO.getName()) : serviceOrderMailDetail.getTitle();
+                String userInfo = formatReviewMailUserInfo(user);
                 String content =
                         StringUtil.merge("亲爱的", officialDo.getName(), ":<br/>您有一条新的服务订单任务请及时处理。<br/>订单号:", id,
                                 "<br/>服务类型:", serviceOrderMailDetail.getType(), serviceOrderMailDetail.getDetail(),
                                 "/顾问:", adviserDo.getName(), "/文案:", officialDo.getName(), "<br/>属性:",
-                                getPeopleTypeStr(serviceOrderDoT.getPeopleType()), "<br/>客户的资料地址: https://yongjinbiao.zhinanzhen.org/webroot_new/attachments/serviceOrder/get?id=", serviceOrderDoT.getId(), "<br/>客户基本信息:", applicantDto.getContent(),
+                                getPeopleTypeStr(serviceOrderDoT.getPeopleType()), "<br/>客户的资料地址: https://yongjinbiao.zhinanzhen.org/webroot_new/attachments/serviceOrder/get?id=", serviceOrderDoT.getId(),
+                                "<br/>用户信息:", userInfo, "<br/>客户基本信息:", applicantDto.getContent(),
 
                                 "<br/>备注:", serviceOrderDoT.getRemarks(), "<br/>驳回原因:", serviceOrderDoT.getRefuseReason(),
                                 "<br/>创建时间:", date, "<br/>", serviceOrderMailDetail.getServiceOrderUrl());
@@ -2138,7 +2141,8 @@ public class ServiceOrderServiceImpl extends BaseService implements ServiceOrder
                                     "您有一条新的服务订单任务请及时处理。<br>订单号:", id, "<br/>服务类型:留学/申请人名称:",
                                     getApplicantName(applicantDto), "/学校:", schoolDo.getName(), "/专业:", schoolDo.getSubject(), "/顾问:",
                                     adviserDo.getName(), "/文案:", officialDo.getName(), "<br/>属性:",
-                                    getPeopleTypeStr(serviceOrderDoT.getPeopleType()), "<br/>客户的资料地址: https://yongjinbiao.zhinanzhen.org/webroot_new/attachments/serviceOrder/get?id=", serviceOrderDoT.getId(), "<br/>客户基本信息:", applicantDto.getContent(),
+                                    getPeopleTypeStr(serviceOrderDoT.getPeopleType()), "<br/>客户的资料地址: https://yongjinbiao.zhinanzhen.org/webroot_new/attachments/serviceOrder/get?id=", serviceOrderDoT.getId(),
+                                    "<br/>用户信息:", userInfo, "<br/>客户基本信息:", applicantDto.getContent(),
 
                                     "<br/>备注:", serviceOrderDoT.getRemarks(), "<br/>驳回原因:", serviceOrderDoT.getRefuseReason(),
                                     "<br/>创建时间:", date, "<br/>", serviceOrderMailDetail.getServiceOrderUrl());
@@ -2149,7 +2153,8 @@ public class ServiceOrderServiceImpl extends BaseService implements ServiceOrder
                                     "您有一条新的服务订单任务请及时处理。<br>订单号:", id, "<br/>服务类型:留学/申请人名称:",
                                     getApplicantName(applicantDto), "/学校:", institution.getName(), "/专业:", institution.getSchoolCourseDO().getCourseName(), "/顾问:",
                                     adviserDo.getName(), "/文案:", officialDo.getName(), "<br/>属性:",
-                                    getPeopleTypeStr(serviceOrderDoT.getPeopleType()), "<br/>客户的资料地址: https://yongjinbiao.zhinanzhen.org/webroot_new/attachments/serviceOrder/get?id=", serviceOrderDoT.getId(), "<br/>客户基本信息:", applicantDto.getContent(),
+                                    getPeopleTypeStr(serviceOrderDoT.getPeopleType()), "<br/>客户的资料地址: https://yongjinbiao.zhinanzhen.org/webroot_new/attachments/serviceOrder/get?id=", serviceOrderDoT.getId(),
+                                    "<br/>用户信息:", userInfo, "<br/>客户基本信息:", applicantDto.getContent(),
 
                                     "<br/>备注:", serviceOrderDoT.getRemarks(), "<br/>驳回原因:", serviceOrderDoT.getRefuseReason(),
                                     "<br/>创建时间:", date, "<br/>", serviceOrderMailDetail.getServiceOrderUrl());
@@ -2390,6 +2395,7 @@ public class ServiceOrderServiceImpl extends BaseService implements ServiceOrder
                         .append("<br/>属性:").append(getPeopleTypeStr(order.getPeopleType()))
                         .append("<br/>客户的资料地址: https://yongjinbiao.zhinanzhen.org/webroot_new/attachments/serviceOrder/get?id=")
                         .append(order.getId())
+                        .append("<br/>用户信息:").append(formatReviewMailUserInfo(mailDetail.getUser()))
                         .append("<br/>客户基本信息:").append(applicant.getContent())
                         .append("<br/>备注:").append(order.getRemarks())
                         .append("<br/>驳回原因:").append(order.getRefuseReason())
@@ -2462,7 +2468,8 @@ public class ServiceOrderServiceImpl extends BaseService implements ServiceOrder
                                 StringUtil.merge("亲爱的", officialDo.getName(), ":<br/>您有一条新的服务订单任务请及时处理。<br/>订单号:", id,
                                         "<br/>服务类型:", serviceOrderMailDetail.getType(), serviceOrderMailDetail.getDetail(),
                                         "/顾问:", adviserDo.getName(), "/文案:", officialDo.getName(), "<br/>属性:",
-                                        getPeopleTypeStr(serviceOrderDo.getPeopleType()), "<br/>客户的资料地址: https://yongjinbiao.zhinanzhen.org/webroot_new/attachments/serviceOrder/get?id=", serviceOrderDo.getId(), "<br/>客户基本信息:", applicantDto.getContent(),
+                                        getPeopleTypeStr(serviceOrderDo.getPeopleType()), "<br/>客户的资料地址: https://yongjinbiao.zhinanzhen.org/webroot_new/attachments/serviceOrder/get?id=", serviceOrderDo.getId(),
+                                        "<br/>用户信息:", formatReviewMailUserInfo(user), "<br/>客户基本信息:", applicantDto.getContent(),
 
                                         "<br/>备注:", serviceOrderDo.getRemarks(), "<br/>驳回原因:",
                                         serviceOrderDo.getRefuseReason(), "<br/>创建时间:", date, "<br/>",
@@ -2627,6 +2634,10 @@ public class ServiceOrderServiceImpl extends BaseService implements ServiceOrder
                 serviceOrderDao.updateServiceOrder(serviceOrderDo);
             }
         }
+    }
+
+    private String formatReviewMailUserInfo(UserDO user) {
+        return user == null ? "" : HtmlUtils.htmlEscape(StringUtils.defaultString(user.getName())) + "@" + user.getId();
     }
 
     private ServiceOrderMailDetail getServiceOrderMailDetail(ServiceOrderDO serviceOrderDo, String title) {
