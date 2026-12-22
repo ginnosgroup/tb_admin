@@ -7,6 +7,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Controller;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.util.ResourceUtils;
 import org.springframework.web.bind.annotation.*;
 import org.zhinanzhen.b.controller.BaseCommissionOrderController.CommissionStateEnum;
@@ -352,83 +354,116 @@ public class InvoiceController  extends BaseController {
     //保存school invoice
     @RequestMapping(value = "/saveSchoolInvoice", method = RequestMethod.POST)
     @ResponseBody
+    @Transactional
     public Response saveSchoolInvoice(@RequestBody Map paramMap) {
         try {
-            if (paramMap.get("idList") == null)
-                return new Response(1, "idList is null");
-            if (paramMap.get("invoiceNo") == null)
-                return new Response(1, "invoiceNo is null");
-            //String [] idstr = ((String)paramMap.get("idList")).split("#");
-            String newInvoiceNo = "";
-            String str = ((String) paramMap.get("idList"));
             String invoiceNo = (String) paramMap.get("invoiceNo");
-            String flag = (String) paramMap.get("flag");
-            String invoiceDate = (String) paramMap.get("invoiceDate");
-            String commissionOrderTempId = (String) paramMap.get("commissionOrderTempId");
-
-            String arr1 = str.substring(0, str.indexOf('#'));
-            String arr2 = str.substring(str.indexOf('#') + 1);
-
-
-            List<String> list = new ArrayList<String>();
-            Collections.addAll(list, arr1.split(","));
-            Collections.addAll(list, arr2.split(","));
-            String[] idList = list.toArray(new String[list.size()]);
-
-
-            if (invoiceService.selectInvoiceNo(invoiceNo, "b_invoice_school"))
+            if (!StringUtil.isNotBlank(invoiceNo)) {
+                return new Response(1, "invoiceNo is null");
+            }
+            String idList = Objects.toString(paramMap.get("idList"), "").trim();
+            String[] groups = (idList.isEmpty() ? "#" : idList).split("#", -1);
+            if (groups.length != 2) {
+                return new Response(1, "idList 格式错误，Normal 和 Marketing 的订单 ID 请用 # 分隔");
+            }
+            List<String> normalOrderIds = schoolInvoiceOrderIds(groups[0]);
+            List<String> marketingOrderIds = schoolInvoiceOrderIds(groups[1]);
+            List<InvoiceSchoolDescriptionDO> normal = (List<InvoiceSchoolDescriptionDO>) paramMap.get("normal");
+            List<InvoiceSchoolDescriptionDO> marketing = (List<InvoiceSchoolDescriptionDO>) paramMap.get("marketing");
+            boolean hasNormal = normal != null && !normal.isEmpty();
+            boolean hasMarketing = marketing != null && !marketing.isEmpty();
+            if (!hasNormal && !hasMarketing) {
+                return new Response(1, "发票明细不能为空");
+            }
+            if (invoiceService.selectInvoiceNo(invoiceNo, "b_invoice_school")) {
                 return new Response(1, "invoiceNo repeat!");
-            if (idList != null & !idList.equals("")) {
-                int resultrela = invoiceService.selectReaplceOrderId(idList, invoiceNo);
-                if (resultrela > 0)
-                    return new Response(1, resultrela + "  订单已经关联了！");
-                else {
-                    int result = 0;
-                    List<InvoiceSchoolDescriptionDO> descriptionNormal = (List<InvoiceSchoolDescriptionDO>) paramMap.get("normal");
-                    List<InvoiceSchoolDescriptionDO> descriptionMarketing = (List<InvoiceSchoolDescriptionDO>) paramMap.get("marketing");
-                    if (descriptionNormal.size() == 0) {
-                        paramMap.put("flag", "M");
-                        result = invoiceService.saveSchoolInvoice(paramMap, descriptionMarketing);
-                        resultrela = invoiceService.relationCommissionOrder(arr2.split(","), invoiceNo,invoiceDate);
-
-                    } else if (descriptionMarketing.size() == 0) {
-                        paramMap.put("flag", "N");
-                        result = invoiceService.saveSchoolInvoice(paramMap, descriptionNormal);
-                        resultrela = invoiceService.relationCommissionOrder(arr1.split(","), invoiceNo,invoiceDate);
-
-                    } else if (descriptionNormal.size() != 0 | descriptionMarketing.size() != 0) {
-                        Integer newNum = Integer.parseInt(invoiceNo.substring(6, invoiceNo.length() - 1)) + 1;
-                        newInvoiceNo = invoiceNo.substring(0, 6) + newNum + invoiceNo.substring(invoiceNo.length() - 1, invoiceNo.length());
-                        paramMap.put("flag", "N");
-                        result = invoiceService.saveSchoolInvoice(paramMap, descriptionNormal);
-                        paramMap.put("invoiceNo", newInvoiceNo);
-                        paramMap.put("flag", "M");
-                        invoiceService.saveSchoolInvoice(paramMap, descriptionMarketing);
-                        resultrela = invoiceService.relationCommissionOrder(arr1.split(","), invoiceNo ,invoiceDate);
-                        invoiceService.relationCommissionOrder(arr2.split(","), newInvoiceNo,invoiceDate);
-                    }
-                    if (StringUtil.isNotEmpty(commissionOrderTempId)){//提前扣拥会在没创建佣金订单的时候创建发票，先把invoiceNo写在临时表上
-                        CommissionOrderTempDTO comtemp = commissionOrderService.getCommissionOrderTempById(StringUtil.toInt(commissionOrderTempId));
-                        if (comtemp != null)
-                            comtemp.setInvoiceNumber(invoiceNo);
-                        commissionOrderService.updateCommissionOrderTemp(comtemp);
-                    }
-                    if (result > 0) {
-                        return new Response(0, "success",
-                                invoiceNo + (StringUtil.isEmpty(newInvoiceNo) ? "" : "," + newInvoiceNo));
-                    }
+            }
+            List<String> orderIds = new ArrayList<>(normalOrderIds);
+            orderIds.addAll(marketingOrderIds);
+            if (!orderIds.isEmpty()) {
+                int linkedOrder = invoiceService.selectReaplceOrderId(orderIds.toArray(new String[0]), invoiceNo);
+                if (linkedOrder > 0) {
+                    return new Response(1, linkedOrder + "  订单已经关联了！");
                 }
             }
-            return new Response(1, "fail");
+
+            String marketingInvoiceNo = invoiceNo;
+            if (hasNormal && hasMarketing) {
+                int nextNumber = Integer.parseInt(invoiceNo.substring(6, invoiceNo.length() - 1)) + 1;
+                marketingInvoiceNo = invoiceNo.substring(0, 6) + nextNumber + invoiceNo.substring(invoiceNo.length() - 1);
+                if (invoiceService.selectInvoiceNo(marketingInvoiceNo, "b_invoice_school")) {
+                    return new Response(1, "invoiceNo repeat!");
+                }
+            }
+            if (hasNormal) {
+                saveSchoolInvoiceGroup(paramMap, invoiceNo, "N", normal, normalOrderIds);
+            }
+            if (hasMarketing) {
+                saveSchoolInvoiceGroup(paramMap, marketingInvoiceNo, "M", marketing, marketingOrderIds);
+            }
+
+            String tempId = Objects.toString(paramMap.get("commissionOrderTempId"), "").trim();
+            if (!tempId.isEmpty()) {
+                // 提前扣佣可能先开票，正式佣金订单生成前将发票号记录到临时订单。
+                CommissionOrderTempDTO temp = commissionOrderService.getCommissionOrderTempById(
+                        positiveInvoiceOrderId(tempId, "commissionOrderTempId"));
+                if (temp == null) {
+                    throw new ServiceException("临时佣金订单不存在");
+                }
+                temp.setInvoiceNumber(invoiceNo);
+                if (commissionOrderService.updateCommissionOrderTemp(temp) <= 0) {
+                    throw new ServiceException("关联临时佣金订单失败");
+                }
+            }
+            return new Response(0, "success", hasNormal && hasMarketing ? invoiceNo + "," + marketingInvoiceNo : invoiceNo);
         } catch (DataAccessException ex) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             ex.printStackTrace();
-            return new Response(1, "参数错误",ex.getMessage());
+            return new Response(1, "参数错误", ex.getMessage());
         } catch (ServiceException ex) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return new Response(1, ex.getMessage());
+        } catch (Exception ex) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             ex.printStackTrace();
-            return new Response(1,ex.getMessage());
-        }catch (Exception ex) {
-            ex.printStackTrace();
-            return new Response(1, "系统错误，请联系管理员！",ex.getMessage());
+            return new Response(1, "系统错误，请联系管理员！", ex.getMessage());
+        }
+    }
+
+    private List<String> schoolInvoiceOrderIds(String group) throws ServiceException {
+        List<String> orderIds = new ArrayList<>();
+        for (String value : group.split(",")) {
+            String id = value.trim();
+            if (!id.isEmpty()) {
+                orderIds.add(Integer.toString(positiveInvoiceOrderId(id, "idList")));
+            }
+        }
+        return orderIds;
+    }
+
+    private int positiveInvoiceOrderId(String value, String field) throws ServiceException {
+        try {
+            int id = Integer.parseInt(value);
+            if (id > 0) {
+                return id;
+            }
+        } catch (NumberFormatException ignored) {
+            // 统一返回非法订单 ID 的参数提示。
+        }
+        throw new ServiceException(field + " 中的订单 ID 必须为正整数");
+    }
+
+    private void saveSchoolInvoiceGroup(Map paramMap, String invoiceNo, String flag,
+                                        List<InvoiceSchoolDescriptionDO> description, List<String> orderIds)
+            throws ServiceException {
+        paramMap.put("invoiceNo", invoiceNo);
+        paramMap.put("flag", flag);
+        if (invoiceService.saveSchoolInvoice(paramMap, description) <= 0) {
+            throw new ServiceException("保存发票失败");
+        }
+        if (!orderIds.isEmpty() && invoiceService.relationCommissionOrder(orderIds.toArray(new String[0]), invoiceNo,
+                (String) paramMap.get("invoiceDate")) != -1) {
+            throw new ServiceException("关联佣金订单失败");
         }
     }
 

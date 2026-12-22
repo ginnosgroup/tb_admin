@@ -377,7 +377,8 @@ public class InvoiceServiceImpl extends BaseService implements InvoiceService {
     private String[] invoiceOwnerIds(String[] ids) {
         Set<String> owners = new LinkedHashSet<>();
         for (String id : ids) {
-            Integer owner = StringUtils.isNumeric(id) ? commissionOrderDAO.getInvoiceOwnerId(Integer.parseInt(id)) : null;
+            Integer owner = StringUtils.isNotEmpty(id) && StringUtils.isNumeric(id)
+                    ? commissionOrderDAO.getInvoiceOwnerId(Integer.parseInt(id)) : null;
             owners.add(owner == null ? id : owner.toString());
         }
         return owners.toArray(new String[0]);
