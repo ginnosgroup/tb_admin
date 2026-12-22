@@ -3527,6 +3527,7 @@ public class ServiceOrderManageController extends BaseController {
             sheet.setColumnView(22, 20);
             sheet.addCell(new Label(23, 0, "职评评估机构", cellFormat));
             sheet.setColumnView(23, 25);
+            int conCurrentCoeColumn = ConCurrentCoeExport.addHeader(sheet);
             int i = 1;
             for (ServiceOrderDTO orderList : serviceOrderLists) {
                 if (!"OVST".equalsIgnoreCase(orderList.getType())) {
@@ -3578,6 +3579,7 @@ public class ServiceOrderManageController extends BaseController {
                     sheet.addCell(new Label(21, i, hasRecommendation ? "是" : "否", redFormat));
                     sheet.addCell(new jxl.write.Number(22, i, orderList.getReceivable(), redFormat));
                     sheet.addCell(new Label(23, i, "", redFormat));
+                    sheet.addCell(new Label(conCurrentCoeColumn, i, "", redFormat));
                     sheet.setRowView(i, 600);
                     i++;
                 }
@@ -3700,6 +3702,7 @@ public class ServiceOrderManageController extends BaseController {
                     sheet.addCell(new jxl.write.Number(22, i, so.getReceivable(), subRowFormat));
                     sheet.addCell(new Label(23, i,
                             so.getAssessmentInstitution() == null ? "" : so.getAssessmentInstitution(), subRowFormat));
+                    sheet.addCell(new Label(conCurrentCoeColumn, i, ConCurrentCoeExport.format(so.getConCurrentCoe()), subRowFormat));
                     i++;
                 }
             }

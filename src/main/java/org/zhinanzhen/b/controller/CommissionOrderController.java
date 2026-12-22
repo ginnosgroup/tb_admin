@@ -18,7 +18,6 @@ import jxl.format.Pattern;
 import jxl.write.Label;
 import jxl.write.WritableCellFormat;
 import jxl.write.WritableSheet;
-import jxl.write.WriteException;
 import lombok.extern.slf4j.Slf4j;
 import org.dozer.DozerBeanMapper;
 import org.dozer.Mapper;
@@ -1404,7 +1403,7 @@ public class CommissionOrderController extends BaseCommissionOrderController {
 					System.out.println("wbe not null !os=" + os + ",wb" + wb);
 				}
 				WritableSheet sheet = wbe.getSheet(0);
-				int conCurrentCoeColumn = addConCurrentCoeHeader(sheet);
+				int conCurrentCoeColumn = ConCurrentCoeExport.addHeader(sheet);
 				WritableCellFormat cellFormat = new WritableCellFormat();
 				WritableCellFormat yellowCellFormat = new WritableCellFormat();
 				yellowCellFormat.setBackground(Colour.YELLOW, Pattern.SOLID);
@@ -1578,7 +1577,7 @@ public class CommissionOrderController extends BaseCommissionOrderController {
 						System.out.println("wbe not null !os=" + os + ",wb" + wb);
 					}
 					WritableSheet sheet = wbe.getSheet(0);
-					int conCurrentCoeColumn = addConCurrentCoeHeader(sheet);
+					int conCurrentCoeColumn = ConCurrentCoeExport.addHeader(sheet);
 					WritableCellFormat cellFormat = new WritableCellFormat();
 					WritableCellFormat yellowCellFormat = new WritableCellFormat();
 					yellowCellFormat.setBackground(Colour.YELLOW, Pattern.SOLID);
@@ -1742,7 +1741,7 @@ public class CommissionOrderController extends BaseCommissionOrderController {
 						System.out.println("wbe not null !os=" + os + ",wb" + wb);
 					}
 					WritableSheet sheet = wbe.getSheet(0);
-					int conCurrentCoeColumn = addConCurrentCoeHeader(sheet);
+					int conCurrentCoeColumn = ConCurrentCoeExport.addHeader(sheet);
 					WritableCellFormat cellFormat = new WritableCellFormat();
 					WritableCellFormat yellowCellFormat = new WritableCellFormat();
 					yellowCellFormat.setBackground(Colour.YELLOW, Pattern.SOLID);
@@ -1913,22 +1912,8 @@ public class CommissionOrderController extends BaseCommissionOrderController {
 
 	}
 
-	private int addConCurrentCoeHeader(WritableSheet sheet) throws WriteException {
-		int column = sheet.getColumns();
-		sheet.addCell(new Label(column, 0, "是否是con current COE", sheet.getCell(column - 1, 0).getCellFormat()));
-		sheet.setColumnView(column, 26);
-		return column;
-	}
-
 	private String formatConCurrentCoe(ServiceOrderDO serviceOrder) {
-		if (serviceOrder == null || serviceOrder.getConCurrentCoe() == null)
-			return "";
-		String value = serviceOrder.getConCurrentCoe().trim();
-		if ("true".equalsIgnoreCase(value) || "1".equals(value))
-			return "是";
-		if ("false".equalsIgnoreCase(value) || "0".equals(value))
-			return "否";
-		return "";
+		return ConCurrentCoeExport.format(serviceOrder == null ? null : serviceOrder.getConCurrentCoe());
 	}
 
 	@RequestMapping(value = "/down_V2", method = RequestMethod.GET)

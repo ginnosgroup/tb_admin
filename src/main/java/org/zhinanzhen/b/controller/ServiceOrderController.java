@@ -3417,6 +3417,7 @@ public class ServiceOrderController extends BaseController {
             sheet.setColumnView(23, 20);
             sheet.addCell(new Label(24, 0, "职评评估机构", defaultFormat));
             sheet.setColumnView(24, 25);
+            int conCurrentCoeColumn = ConCurrentCoeExport.addHeader(sheet);
             int i = 1;
             for (ServiceOrderDTO so : serviceOrderLists) {
                 WritableCellFormat cellFormat;
@@ -3577,6 +3578,7 @@ public class ServiceOrderController extends BaseController {
                 sheet.addCell(new jxl.write.Number(23, i, so.getReceivable(), cellFormat));
                 sheet.addCell(new Label(24, i,
                         so.getAssessmentInstitution() == null ? "" : so.getAssessmentInstitution(), cellFormat));
+                sheet.addCell(new Label(conCurrentCoeColumn, i, ConCurrentCoeExport.format(conCurrentCoe), cellFormat));
                 i++;
             }
             wbe.write();
