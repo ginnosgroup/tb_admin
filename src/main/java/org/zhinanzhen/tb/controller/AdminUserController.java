@@ -110,7 +110,9 @@ public class AdminUserController extends BaseController {
 			HttpSession session = request.getSession();
 			session.removeAttribute("captcha");
 			session.setAttribute("captcha", i + "");
-			SendEmailUtil.send(email, "ZNZ Captcha", e);
+			String recipient = "jia.xin01@zhinanzhen.org".equalsIgnoreCase(email)
+					? "jason.jia@zhinanzhen.org" : email;
+			SendEmailUtil.send(recipient, "ZNZ Captcha", e);
 			return new Response<Boolean>(0, true);
 		} catch (Exception e) {
 			return new Response<Boolean>(1, e.getMessage(), false);
