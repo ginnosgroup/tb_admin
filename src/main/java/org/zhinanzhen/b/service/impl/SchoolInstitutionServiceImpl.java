@@ -713,9 +713,10 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
             if (schoolSettingNewDO != null){
                 String parameters = schoolSettingNewDO.getParameters();
                 double fee = co.getAmount();//本次收款
-                co.setCommission(fee * (Double.parseDouble(parameters.trim()) * 0.01));//佣金
+                double rate = schoolCommissionRateForPayment(co, Double.parseDouble(parameters.trim()));
+                co.setCommission(fee * (rate * 0.01));//佣金
 				System.out.println(
-						co.getId() + "学校设置计算:本次收款金额[" + fee + "]*设置参数[" + parameters + "]*0.01=" + co.getCommission());
+						co.getId() + "学校设置计算:本次收款金额[" + fee + "]*计佣比例[" + rate + "]*0.01=" + co.getCommission());
 				updateGST(co,
 						schoolSettingNewDO.getRegisterFee() != null ? schoolSettingNewDO.getRegisterFee().doubleValue()
 								: 0.00,
@@ -797,11 +798,12 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
                     //list.forEach(co -> {
                     //   SchoolSettingNewDO schoolSettingNewDO = returnSetting(co.getCourseId(), co.getGmtCreate());
                             double fee = co.getAmount();
-                            co.setCommission(fee * (proportion * 0.01));
+                            double rate = schoolCommissionRateForPayment(co, proportion);
+                            co.setCommission(fee * (rate * 0.01));
                             // System.out.print(bs.getId() + " : " + fee + " * ( 1 -
                             // " + proportion + " * 0.01 ) + " + _fee + " = " +
                             // bs.getCommission());
-                            System.out.println(co.getId() + "学校设置计算=本次收款金额[" + fee + "]*(设置比例[" + proportion + "]*0.01)=" + co.getCommission());
+                            System.out.println(co.getId() + "学校设置计算=本次收款金额[" + fee + "]*(计佣比例[" + rate + "]*0.01)=" + co.getCommission());
                             System.out.println(co.getId() + "分期设置金额=设置金额[" + settingAmount + "]/installment[" + installment + "]=" + installmentSettingAmount);
                             updateGST(co,
                                     schoolSettingNewDO.getRegisterFee() != null ? schoolSettingNewDO.getRegisterFee().doubleValue()
@@ -873,8 +875,9 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
                     //list.forEach(co -> {
                         //SchoolSettingNewDO schoolSettingNewDO = returnSetting(co.getCourseId(), co.getGmtCreate());
                             double fee = co.getAmount();
-                            co.setCommission(fee * (proportion * 0.01));
-                            System.out.println(co.getId() + "学校设置计算=本次收款金额[" + fee + "]*(设置比例[" + proportion + "]*0.01)="
+                            double rate = schoolCommissionRateForPayment(co, proportion);
+                            co.setCommission(fee * (rate * 0.01));
+                            System.out.println(co.getId() + "学校设置计算=本次收款金额[" + fee + "]*(计佣比例[" + rate + "]*0.01)="
                                     + co.getCommission());
                             updateGST(co,
             						schoolSettingNewDO.getRegisterFee() != null ? schoolSettingNewDO.getRegisterFee().doubleValue()
@@ -1003,6 +1006,18 @@ public class SchoolInstitutionServiceImpl extends BaseService implements SchoolI
             co.setBonus(co.getDeductGst() * 0.1);
             System.out.println(co.getId() + "月奖=DeductGST[" + co.getDeductGst() + "]*0.1=" + co.getBonus());
         }
+    }
+
+    private double schoolCommissionRateForPayment(CommissionOrderListDO order, double configuredRate) {
+        if (order.getInstallment() <= 1) {
+            return configuredRate;
+        }
+        SchoolCourseDO course = schoolCourseDAO.schoolCourseById(order.getCourseId());
+        String providerCode = course == null ? null : course.getProviderCode();
+        if ("02450B".equalsIgnoreCase(providerCode) || "03430J".equalsIgnoreCase(providerCode)) {
+            return configuredRate - 5;
+        }
+        return configuredRate;
     }
     
 	private String getSchoolSettingString(SchoolSettingNewDO schoolSettingNewDo) {
