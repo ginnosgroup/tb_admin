@@ -17,6 +17,8 @@ public interface VisaOfficialDao {
 
     int countVisaByServiceOrderId(@Param("serviceOrderId") Integer serviceOrderId);
 
+    VisaOfficialDO findCommissionForOrderOrChild(@Param("serviceOrderId") int serviceOrderId);
+
     Integer lockCompletionPhaseOrder(@Param("serviceOrderId") Integer serviceOrderId);
 
     Integer findVisaIdForOrderForUpdate(@Param("serviceOrderId") Integer serviceOrderId,

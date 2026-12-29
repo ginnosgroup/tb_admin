@@ -362,7 +362,10 @@ public class InvoiceController  extends BaseController {
                 return new Response(1, "invoiceNo is null");
             }
             String idList = Objects.toString(paramMap.get("idList"), "").trim();
-            String[] groups = (idList.isEmpty() ? "#" : idList).split("#", -1);
+            if (idList.isEmpty() || "undefined#".equals(idList)) {
+                idList = "#";
+            }
+            String[] groups = idList.split("#", -1);
             if (groups.length != 2) {
                 return new Response(1, "idList 格式错误，Normal 和 Marketing 的订单 ID 请用 # 分隔");
             }

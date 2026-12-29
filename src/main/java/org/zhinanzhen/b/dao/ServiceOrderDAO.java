@@ -183,4 +183,8 @@ public interface ServiceOrderDAO {
     List<ServiceOrderDO> listBindingOrderServiceIds(@Param("ids") List<Integer> ids);
 
     List<ServiceOrderDO> listBindingOrderReceivable(@Param("ids") List<Integer> ids);
+
+    List<Integer> listDistinctUserIdsByAdviserId(@Param("adviserId") Integer adviserId);
+
+    List<Integer> listDistinctUserIdsByOfficialId(@Param("officialId") Integer officialId);
 }

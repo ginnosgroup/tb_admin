@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.zhinanzhen.b.dao.CloudDiskFileDAO;
 import org.zhinanzhen.b.dao.OfficialDAO;
+import org.zhinanzhen.b.dao.ServiceOrderDAO;
 import org.zhinanzhen.b.dao.pojo.OfficialDO;
 import org.zhinanzhen.b.service.ExternalInterfaceService;
 import org.zhinanzhen.b.service.pojo.CloudDiskFile;
@@ -23,6 +24,7 @@ import org.zhinanzhen.tb.dao.pojo.UserDO;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 @Service
@@ -53,6 +55,9 @@ public class ExternalInterfaceServiceImpl implements ExternalInterfaceService {
 
     @Autowired
     private AdminUserDAO adminUserDAO;
+
+    @Autowired
+    private ServiceOrderDAO serviceOrderDAO;
 
     @Override
     public Integer addCloudDiskFile(String applicantId, String adviserId, String name, String type, String shareLink,
@@ -353,6 +358,50 @@ public class ExternalInterfaceServiceImpl implements ExternalInterfaceService {
     @Override
     public AdminUserDO getAdminuserByUserName(String username) {
         return adminUserDAO.getAdminUserByUsername(username);
+    }
+
+    @Override
+    public List<String> getUserData(Integer adminUserId) {
+        if (adminUserId == null || adminUserId <= 0) {
+            throw new IllegalArgumentException("adminUserId必须为正整数");
+        }
+        AdminUserDO adminUser = adminUserDAO.getAdminUserById(adminUserId);
+        if (adminUser == null) {
+            throw new IllegalArgumentException("管理员不存在");
+        }
+
+        String roles = adminUser.getApList() == null
+                ? "" : adminUser.getApList().toUpperCase(Locale.ENGLISH);
+        List<Integer> userIds;
+        if (roles.contains("GW")) {
+            if (adminUser.getAdviserId() == null || adminUser.getAdviserId() <= 0) {
+                throw new IllegalArgumentException("该管理员未关联顾问信息");
+            }
+            userIds = serviceOrderDAO.listDistinctUserIdsByAdviserId(adminUser.getAdviserId());
+        } else if (roles.contains("WA")) {
+            if (adminUser.getOfficialId() == null || adminUser.getOfficialId() <= 0) {
+                throw new IllegalArgumentException("该管理员未关联文案信息");
+            }
+            userIds = serviceOrderDAO.listDistinctUserIdsByOfficialId(adminUser.getOfficialId());
+        } else {
+            throw new IllegalArgumentException("仅支持查询顾问或文案关联的用户");
+        }
+
+        if (userIds == null || userIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<UserDO> users = userDAO.listByIds(userIds);
+        if (users == null || users.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<String> result = new ArrayList<String>(users.size());
+        for (UserDO user : users) {
+            if (user != null) {
+                String name = user.getName() == null ? "" : user.getName();
+                result.add(name + "@" + user.getId());
+            }
+        }
+        return result;
     }
 
     @Override

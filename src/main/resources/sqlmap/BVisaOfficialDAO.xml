@@ -37,6 +37,18 @@
         LIMIT 1 FOR UPDATE
     </select>
 
+    <select id="findCommissionForOrderOrChild" resultType="org.zhinanzhen.b.dao.pojo.VisaOfficialDO" useCache="false">
+        SELECT commission.id, commission.service_order_id AS serviceOrderId
+        FROM b_visa_official commission
+        WHERE commission.service_order_id = #{serviceOrderId}
+           OR commission.service_order_id IN (
+               SELECT child.id FROM b_service_order child
+               WHERE child.parent_id = #{serviceOrderId} OR child.applicant_parent_id = #{serviceOrderId}
+           )
+        ORDER BY commission.id DESC
+        LIMIT 1
+    </select>
+
     <select id="countVisaForOrderAndStageExcludingId" resultType="java.lang.Integer">
         SELECT COUNT(*)
         FROM b_visa_official

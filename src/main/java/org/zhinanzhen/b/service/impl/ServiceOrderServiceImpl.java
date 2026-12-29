@@ -251,6 +251,7 @@ public class ServiceOrderServiceImpl extends BaseService implements ServiceOrder
                 List<Integer> bybindingOrder = new ArrayList<>();
                 double costPrince = 0.00;
                 if (serviceOrderDo.getBindingOrder() > 0) {
+                    checkBindingCommission(serviceOrderDo.getBindingOrder());
                     serviceOrderByIdTmp = serviceOrderDao.getServiceOrderById(serviceOrderDo.getBindingOrder());
                     if (code.equalsIgnoreCase("EOI") && !"SIV".equalsIgnoreCase(serviceOrderByIdTmp.getType())) {
                         return -2;
@@ -332,26 +333,33 @@ public class ServiceOrderServiceImpl extends BaseService implements ServiceOrder
                             StringUtil.merge("亲爱的:", adviserDo.getName(), "<br/>", "您的订单已经绑定成功。", "<br>订单号:",
                                     serviceOrderDo.getId(), "<br/>申请人名称:", getApplicantName(applicantDto), "<br/>顾问:",
                                     adviserDo.getName(), "<br/>文案:", officialDo.getName(), "<br/>被绑定订单号:", serviceOrderByIdTmp.getId()));
-                    // 更新被绑定订单下的文案佣金订单
-                    List<VisaOfficialDTO> allvisaOfficialByServiceOrderId = visaOfficialDao.getAllvisaOfficialByServiceOrderId(serviceOrderByIdTmp.getId());
-                    for (VisaOfficialDTO byServiceOrderId : allvisaOfficialByServiceOrderId) {
-                        if (byServiceOrderId != null) {
-                            VisaOfficialDTO visaOfficialDTO = mapper.map(byServiceOrderId, VisaOfficialDTO.class);
-                            visaOfficialDTO.setIsRefund(true);
-                            visaOfficialService.addVisa(visaOfficialDTO);
-                        }
-                    }
                 }
                 serviceOrderDto.setId(serviceOrderDo.getId());
                 return serviceOrderDto.getId();
             } else {
                 return 0;
             }
+        } catch (ServiceException e) {
+            throw e;
         } catch (Exception e) {
             ServiceException se = new ServiceException(e);
             se.setCode(ErrorCodeEnum.OTHER_ERROR.code());
             throw se;
         }
+    }
+
+    private void checkBindingCommission(int bindingOrderId) throws ServiceException {
+        VisaOfficialDO commission = visaOfficialDao.findCommissionForOrderOrChild(bindingOrderId);
+        if (commission == null) {
+            return;
+        }
+        String order = "服务订单 " + bindingOrderId;
+        if (commission.getServiceOrderId() != bindingOrderId) {
+            order += " 的子订单 " + commission.getServiceOrderId();
+        }
+        ServiceException exception = new ServiceException(order + " 已生成文案佣金单 " + commission.getId() + "，无法绑定");
+        exception.setCode(ErrorCodeEnum.PARAMETER_ERROR.code());
+        throw exception;
     }
 
     private void buildVisa(VisaDO firstVisaByServiceOrderId, double firstAmount) {
@@ -408,6 +416,10 @@ public class ServiceOrderServiceImpl extends BaseService implements ServiceOrder
         }
         if (serviceOrderById == null) {
             return 0;
+        }
+        Integer bindingOrderId = serviceOrderDto.getBindingOrder();
+        if (bindingOrderId != null && bindingOrderId > 0 && !bindingOrderId.equals(serviceOrderById.getBindingOrder())) {
+            checkBindingCommission(bindingOrderId);
         }
         if (serviceOrderDto.getState() != null
                 && !serviceOrderDto.getState().equalsIgnoreCase(serviceOrderById.getState()))

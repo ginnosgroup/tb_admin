@@ -1538,6 +1538,7 @@ public class VisaOfficialServiceImpl extends BaseService implements VisaOfficial
         ServiceDO serviceDO = serviceDao.getServiceById(serviceOrderById.getServiceId());
         ServicePackagePriceV2DTO servicePackagePriceV2DTO = new ServicePackagePriceV2DTO();
         ServicePackageDO servicePackageDOT = servicePackageDAO.getById(serviceOrderById.getServicePackageId());
+        Double eoiStageExtraAmount = null;
         if (region == 1) {
             double quarterExchangeRate = exchangeRateService.getQuarterExchangeRate();
             visaOfficialDO.setExchangeRate(quarterExchangeRate);
@@ -1766,7 +1767,9 @@ public class VisaOfficialServiceImpl extends BaseService implements VisaOfficial
 //                    extraAmount = extraAmount * 0;
 //                }
                 // 区分阶段结算
-                if (ObjectUtil.isNotNull(servicePackageDO) && ("EOI".equalsIgnoreCase(servicePackageDO.getType()) || "ROI".equalsIgnoreCase(servicePackageDO.getType()))) {
+                String packageType = servicePackageDO == null ? null : servicePackageDO.getType();
+                boolean eoiOrder = "EOI".equalsIgnoreCase(packageType);
+                if (eoiOrder || "ROI".equalsIgnoreCase(packageType)) {
                     predictCommissionAmount = predictCommissionAmount * 0.6;
                     extraAmount = extraAmount * 0.6;
                     for (ServiceOrderDTO a : deriveOrder) {
@@ -1805,6 +1808,9 @@ public class VisaOfficialServiceImpl extends BaseService implements VisaOfficial
                     }
                 }
                 extraAmount = extraAmount / 1.1; // extraAmount计算比例
+                if (eoiOrder) {
+                    eoiStageExtraAmount = visaOfficialDOS.isEmpty() ? extraAmount : 0.00;
+                }
                 commissionAmountDTO.setPredictCommissionAmount(predictCommissionAmount);
                 if (commissionAmountDTO.getPredictCommissionAmount() <= 0) {
                     commissionAmountDTO.setPredictCommissionAmount(0.00);
@@ -1895,7 +1901,7 @@ public class VisaOfficialServiceImpl extends BaseService implements VisaOfficial
                 }
             }
         }
-        visaOfficialDO.setExtraAmount(extraAmount / EOICount);
+        visaOfficialDO.setExtraAmount(eoiStageExtraAmount != null ? eoiStageExtraAmount : extraAmount / EOICount);
         visaOfficialDO.setPredictCommissionAmount(commissionAmountDTO.getPredictCommissionAmount() / EOICount);
         visaOfficialDO.setCommissionAmount(commissionAmountDTO.getCommissionAmount() / EOICount);
         if (isSIV) {
@@ -2329,6 +2335,39 @@ public class VisaOfficialServiceImpl extends BaseService implements VisaOfficial
         visaOfficialDao.updateVisaOfficial(visaOfficialDO1);
     }
 
+    private int bindingParentOrderId(ServiceOrderDO order) {
+        if (order.getApplicantParentId() > 0) {
+            return order.getApplicantParentId();
+        }
+        return order.getParentId() > 0 ? order.getParentId() : order.getId();
+    }
+
+    private Map<Integer, Double> loadExportBindingAmounts(Collection<ServiceOrderDO> orders) {
+        List<Integer> parentOrderIds = orders.stream().map(this::bindingParentOrderId)
+                .distinct().collect(Collectors.toList());
+        if (parentOrderIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<ServiceOrderDO> boundOrders = serviceOrderDao.listBindingOrderServiceIds(parentOrderIds);
+        if (CollectionUtils.isEmpty(boundOrders)) {
+            return Collections.emptyMap();
+        }
+        List<Integer> boundServiceIds = boundOrders.stream().map(ServiceOrderDO::getServiceId)
+                .distinct().collect(Collectors.toList());
+        Map<Integer, Double> costByServiceId = new HashMap<>();
+        for (ServicePackagePriceDO price : servicePackagePriceDAO.listByServiceIds(boundServiceIds)) {
+            costByServiceId.put(price.getServiceId(), price.getCostPrince());
+        }
+        Map<Integer, Double> amountByParentId = new HashMap<>();
+        for (ServiceOrderDO boundOrder : boundOrders) {
+            Double cost = costByServiceId.get(boundOrder.getServiceId());
+            if (cost != null) {
+                amountByParentId.merge(boundOrder.getBindingOrder(), cost, Double::sum);
+            }
+        }
+        return amountByParentId;
+    }
+
     @Override
     public List<VisaOfficialDTO> listVisaForDown(Integer officialId, List<Integer> regionIdList, Integer id, String startHandlingDate, String endHandlingDate, String state, String startDate, String endDate, String userName, String applicantName, Integer maraId) throws InterruptedException {
         // 使用 listVisaOfficialOrder 相同的批量预载方式，避免 N+1 查询
@@ -2341,6 +2380,7 @@ public class VisaOfficialServiceImpl extends BaseService implements VisaOfficial
         }
         // 批量预加载所有关联数据
         VisaOfficialBatchContext ctx = preloadBatchData(list);
+        Map<Integer, Double> bindingAmounts = loadExportBindingAmounts(ctx.serviceOrderMap.values());
         List<VisaOfficialDTO> visaOfficialDTOList = new ArrayList<>();
         for (VisaOfficialListDO visaListDo : list) {
             try {
@@ -2364,9 +2404,9 @@ public class VisaOfficialServiceImpl extends BaseService implements VisaOfficial
                     visaOfficialDto.setServiceOrder(serviceOrderDto);
                 }
 
-                // 计算退款金额和绑定订单金额（与 listVisaOfficialOrder 一致）
+                visaOfficialDto.setBingDingAmount(serviceOrderDO == null ? 0.00
+                        : bindingAmounts.getOrDefault(bindingParentOrderId(serviceOrderDO), 0.00));
                 visaOfficialDto.setRefundAmount(0.00);
-                visaOfficialDto.setBingDingAmount(0.00);
                 if (serviceOrderDto != null && serviceOrderDto.getApplicantParentId() > 0) {
                     ServiceOrderDO parentOrder = ctx.serviceOrderMap.get(serviceOrderDto.getApplicantParentId());
                     if (parentOrder != null) {
@@ -2381,15 +2421,6 @@ public class VisaOfficialServiceImpl extends BaseService implements VisaOfficial
                                 }
                             }
                         }
-                        List<ServiceOrderDO> children = ctx.childrenByParentIdMap.get(parentOrder.getId());
-                        if (children != null) {
-                            for (ServiceOrderDO child : children) {
-                                ServicePackagePriceDO childSpp = ctx.servicePackagePriceMap.get(child.getServiceId());
-                                if (childSpp != null) {
-                                    visaOfficialDto.setBingDingAmount(visaOfficialDto.getBingDingAmount() + childSpp.getCostPrince());
-                                }
-                            }
-                        }
                     }
                 } else if (serviceOrderDO != null) {
                     List<VisaDO> visas = ctx.visaByServiceOrderIdMap.get(serviceOrderDO.getId());
@@ -2400,15 +2431,6 @@ public class VisaOfficialServiceImpl extends BaseService implements VisaOfficial
                                 for (RefundDO r : refunds) {
                                     visaOfficialDto.setRefundAmount(r.getAmount());
                                 }
-                            }
-                        }
-                    }
-                    List<ServiceOrderDO> children = ctx.childrenByParentIdMap.get(visaOfficialDto.getServiceOrderId());
-                    if (children != null) {
-                        for (ServiceOrderDO child : children) {
-                            ServicePackagePriceDO childSpp = ctx.servicePackagePriceMap.get(child.getServicePackageId());
-                            if (childSpp != null) {
-                                visaOfficialDto.setBingDingAmount(visaOfficialDto.getBingDingAmount() + childSpp.getCostPrince());
                             }
                         }
                     }

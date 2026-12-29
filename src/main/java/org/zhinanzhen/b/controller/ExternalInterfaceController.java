@@ -159,6 +159,18 @@ public class ExternalInterfaceController extends BaseController {
         }
     }
 
+    @RequestMapping(value = "/getUserData", method = RequestMethod.GET)
+    @ResponseBody
+    public Response<List<String>> getUserData(@RequestParam(value = "adminUserId") Integer adminUserId,
+                                              HttpServletResponse response) {
+        try {
+            super.setGetHeader(response);
+            return new Response<List<String>>(0, "获取成功", externalInterfaceService.getUserData(adminUserId));
+        } catch (Exception e) {
+            return new Response<List<String>>(1, "获取失败:" + e.getMessage(), null);
+        }
+    }
+
     @RequestMapping(value = "/getUserByName", method = RequestMethod.GET)
     @ResponseBody
     public Response<UserDO> getUserByName(@RequestParam(value = "name", required = false) String name, @RequestParam(value = "id", required = false) String id,

@@ -1912,4 +1912,30 @@
         GROUP BY binding_order
     </select>
 
+    <select id="listDistinctUserIdsByAdviserId" resultType="java.lang.Integer">
+        SELECT DISTINCT user_id
+        FROM b_service_order
+        WHERE (adviser_id = #{adviserId} OR adviser_id_2 = #{adviserId})
+          AND user_id IS NOT NULL
+          AND user_id &gt; 0
+          AND is_delete = 0
+          AND state IN ('PENDING', 'REVIEW', 'OREVIEW')
+          AND gmt_create >= '2026-06-01 00:00:00'
+          AND gmt_create &lt;= NOW()
+        ORDER BY user_id
+    </select>
+
+    <select id="listDistinctUserIdsByOfficialId" resultType="java.lang.Integer">
+        SELECT DISTINCT user_id
+        FROM b_service_order
+        WHERE official_id = #{officialId}
+          AND user_id IS NOT NULL
+          AND user_id &gt; 0
+          AND is_delete = 0
+          AND state IN ('PENDING', 'REVIEW', 'OREVIEW')
+          AND gmt_create >= '2026-06-01 00:00:00'
+          AND gmt_create &lt;= NOW()
+        ORDER BY user_id
+    </select>
+
 </mapper>

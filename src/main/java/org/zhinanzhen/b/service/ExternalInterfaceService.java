@@ -44,6 +44,8 @@ public interface ExternalInterfaceService {
 
     AdminUserDO getAdminuserByUserName(String username);
 
+    List<String> getUserData(Integer adminUserId);
+
     CloudDiskFile getCloudDisk(String relativePath);
 
     List<CloudDiskFile> listByRelativePath(String relativePath);
