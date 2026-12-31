@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.zhinanzhen.b.dao.OpenApiTokenDAO">
+
+    <resultMap id="OpenApiTokenResultMap" type="org.zhinanzhen.b.dao.pojo.OpenApiTokenDO">
+        <id property="id" column="id"/>
+        <result property="token" column="token"/>
+        <result property="adminUserId" column="admin_user_id"/>
+        <result property="username" column="username"/>
+        <result property="gmtCreate" column="gmt_create"/>
+        <result property="expiresAt" column="expires_at"/>
+        <result property="isDelete" column="is_delete"/>
+    </resultMap>
+
+    <insert id="addToken" parameterType="org.zhinanzhen.b.dao.pojo.OpenApiTokenDO"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO b_open_api_token (token, admin_user_id, username, gmt_create, expires_at, is_delete)
+        VALUES (#{token}, #{adminUserId}, #{username}, #{gmtCreate}, #{expiresAt}, #{isDelete})
+    </insert>
+
+    <select id="getByToken" resultMap="OpenApiTokenResultMap">
+        SELECT id, token, admin_user_id, username, gmt_create, expires_at, is_delete
+        FROM b_open_api_token
+        WHERE token = #{token} AND is_delete = 0
+        LIMIT 1
+    </select>
+
+    <delete id="deleteByToken">
+        DELETE FROM b_open_api_token WHERE token = #{token}
+    </delete>
+
+    <delete id="deleteExpired">
+        DELETE FROM b_open_api_token WHERE expires_at &lt;= #{now}
+    </delete>
+
+    <update id="invalidateOtherTokens">
+        UPDATE b_open_api_token
+        SET is_delete = 1
+        WHERE admin_user_id = #{adminUserId}
+          AND is_delete = 0
+          AND token != #{excludeToken}
+    </update>
+
+</mapper>

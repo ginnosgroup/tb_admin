@@ -53,6 +53,10 @@ public class OpenAuthController {
             LOG.warn("对外接口认证失败: {}", e.getMessage());
             response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             return new Response<>(1, "认证服务暂时不可用", null);
+        } catch (RuntimeException e) {
+            LOG.error("对外接口Token持久化失败", e);
+            response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            return new Response<>(1, "认证服务暂时不可用", null);
         }
     }
 }
