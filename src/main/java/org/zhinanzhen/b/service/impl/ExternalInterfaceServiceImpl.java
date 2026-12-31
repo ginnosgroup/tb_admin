@@ -2,6 +2,8 @@ package org.zhinanzhen.b.service.impl;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.zhinanzhen.b.dao.CloudDiskFileDAO;
@@ -12,6 +14,8 @@ import org.zhinanzhen.b.service.ExternalInterfaceService;
 import org.zhinanzhen.b.service.pojo.CloudDiskFile;
 import org.zhinanzhen.b.service.pojo.SyncBootstrapData;
 import org.zhinanzhen.b.service.pojo.SyncBootstrapRequest;
+import org.zhinanzhen.b.service.pojo.SyncChange;
+import org.zhinanzhen.b.service.pojo.SyncHead;
 import org.zhinanzhen.b.service.pojo.SyncLookupRequest;
 import org.zhinanzhen.b.service.pojo.UserDTO;
 import org.zhinanzhen.tb.dao.AdminUserDAO;
@@ -25,6 +29,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.regex.Pattern;
 
 @Service
@@ -33,6 +39,7 @@ public class ExternalInterfaceServiceImpl implements ExternalInterfaceService {
     private volatile long uniqueIndexCheckedAt;
     private volatile boolean uniqueIndexReady;
 
+    /** 每 60 秒检查一次云端身份唯一索引，它是同一 fileId 重试写入不产生重复行的前提。 */
     private synchronized boolean isSyncUniqueIndexReady() {
         if (System.currentTimeMillis() - uniqueIndexCheckedAt > 60000L) {
             uniqueIndexReady = cloudDiskFileDAO.countSyncUniqueIndex() > 0;
@@ -116,6 +123,7 @@ public class ExternalInterfaceServiceImpl implements ExternalInterfaceService {
     }
 
     @Override
+    // 整批共用一个事务，任何失败都回滚，客户端只有收到完整确认才清理队列。
     @Transactional(rollbackFor = Exception.class)
     public Integer batchUpsertCloudDiskFiles(List<CloudDiskFile> cloudDiskFiles) {
         if (cloudDiskFiles == null || cloudDiskFiles.isEmpty()) {
@@ -135,6 +143,7 @@ public class ExternalInterfaceServiceImpl implements ExternalInterfaceService {
             throw new IllegalArgumentException("Required unique index (drive_id,file_id) is missing; run sync index migration");
         }
         cloudDiskFileDAO.batchUpsert(cloudDiskFiles);
+        // MySQL 的更新行数与输入条数可能不同，因此按已成功处理的输入条数确认。
         return cloudDiskFiles.size();
     }
 
@@ -175,7 +184,8 @@ public class ExternalInterfaceServiceImpl implements ExternalInterfaceService {
                 users.add(syncUser);
             }
         }
-        List<CloudDiskFile> cloudDiskFiles = cloudDiskFileDAO.listForSync(driveId, safeUserIds);
+        List<CloudDiskFile> cloudDiskFiles = safeUserIds.isEmpty()
+                ? Collections.<CloudDiskFile>emptyList() : cloudDiskFileDAO.listForSync(driveId, safeUserIds);
 
         return SyncBootstrapData.builder()
                 .adminUser(adminUser)
@@ -192,6 +202,8 @@ public class ExternalInterfaceServiceImpl implements ExternalInterfaceService {
     }
 
     @Override
+    // 单次请求中先读版本再读明细，使用同一快照；各个分页请求分别开启事务。
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public SyncBootstrapData getSyncBootstrapPage(SyncBootstrapRequest request) {
         if (request == null || request.getDriveId() == null || request.getDriveId().trim().isEmpty()) {
             throw new IllegalArgumentException("driveId is required");
@@ -210,31 +222,96 @@ public class ExternalInterfaceServiceImpl implements ExternalInterfaceService {
         }
         SyncBootstrapData result = new SyncBootstrapData();
         if (!Boolean.FALSE.equals(request.getIncludeContext())) {
-            // An empty file scope keeps the legacy helper's unpaged file query bounded to zero rows.
+            // 仅第一页读取账号及客户名称，空文件范围避免触发旧接口的文件全量查询。
             result = getSyncBootstrap(request.getUsername(), request.getDriveId(), Collections.<Integer>emptyList());
-            List<UserDO> users = new ArrayList<UserDO>();
-            if (!ids.isEmpty()) {
-                for (UserDO user : userDAO.listByIds(ids)) {
-                    UserDO minimal = new UserDO();
-                    minimal.setId(user.getId());
-                    minimal.setName(user.getName());
-                    users.add(minimal);
-                }
-            }
-            result.setUsers(users);
+            if (!ids.isEmpty()) result.setUsers(userDAO.listNamesForSync(ids));
             result.setMetadataUpsertReady(isSyncUniqueIndexReady());
         }
-        List<CloudDiskFile> rows = cloudDiskFileDAO.listForSyncPage(request.getDriveId(), ids, afterId, pageSize + 1);
+        result.setProtocolVersion(2);
+        // 非 null 的版本对象表示客户端支持增量，首次传空对象以获取全量基线版本。
+        // 全量后续页不更新初始版本，保证分页期间的新变化仍可由下一次增量获取。
+        if (afterId == 0 && !ids.isEmpty() && request.getSyncVersions() != null
+                && deltaTablesReady() && readDelta(request, ids, pageSize, result)) return result;
+        List<CloudDiskFile> rows = ids.isEmpty() ? Collections.<CloudDiskFile>emptyList()
+                : cloudDiskFileDAO.listForSyncPage(request.getDriveId(), ids, afterId, pageSize + 1);
+        // 比页大小多查一条判断是否还有下一页，省去额外 COUNT 查询。
         boolean complete = rows.size() <= pageSize;
         List<CloudDiskFile> page = complete ? rows : new ArrayList<CloudDiskFile>(rows.subList(0, pageSize));
         result.setCloudDiskFiles(page);
-        result.setProtocolVersion(2);
         result.setComplete(complete);
         result.setNextId(page.isEmpty() ? afterId : page.get(page.size() - 1).getId());
         return result;
     }
 
+    @Value("${cloud.sync.delta.enabled:true}")
+    private boolean deltaEnabled = true;
+    private boolean deltaReady;
+    private long checkedDeltaAt;
+
+    /** 关闭开关或未完成建表时走原全量分页，表存在性检查缓存 60 秒。 */
+    private synchronized boolean deltaTablesReady() {
+        if (!deltaEnabled) return false;
+        if (System.currentTimeMillis() - checkedDeltaAt >= 60000L) {
+            deltaReady = cloudDiskFileDAO.countSyncDeltaTables() == 3;
+            checkedDeltaAt = System.currentTimeMillis();
+        }
+        return deltaReady;
+    }
+
+    /**
+     * 检查并生成增量响应。返回 false 时外层继续全量分页，保留已捕获的基线版本。
+     * 只有实际返回的客户变化才推进对应游标，分页失败不会跳过未返回的记录。
+     */
+    private boolean readDelta(SyncBootstrapRequest request, List<Integer> ids, int pageSize, SyncBootstrapData result) {
+        List<SyncHead> heads = cloudDiskFileDAO.listSyncHeads(request.getDriveId(), ids);
+        if (heads.isEmpty()) return false; // 未发布 epoch，可能正在升级或已停用增量。
+        String epoch = heads.get(0).getEpoch();
+        Map<Integer, Long> current = new LinkedHashMap<>();
+        // 安装前已有文件可能没有变化记录，对这些客户仍返回版本 0。
+        for (Integer id : ids) current.put(id, 0L);
+        for (SyncHead head : heads) {
+            if (head.getUserId() != null) current.put(head.getUserId(), head.getRevision());
+        }
+        result.setSyncEpoch(epoch);
+        result.setSyncVersions(current);
+        result.setIncremental(false);
+        Map<Integer, Long> previous = request.getSyncVersions();
+        if (!epoch.equals(request.getSyncEpoch()) || !current.keySet().equals(previous.keySet())) return false;
+
+        // 只查询版本落后的客户，全部一致时直接返回空数组，不查文件明细。
+        List<SyncHead> cursors = new ArrayList<>();
+        for (Map.Entry<Integer, Long> entry : current.entrySet()) {
+            Long last = previous.get(entry.getKey());
+            if (last == null || last < 0 || last > entry.getValue()) return false;
+            if (last < entry.getValue()) {
+                SyncHead cursor = new SyncHead();
+                cursor.setUserId(entry.getKey());
+                cursor.setRevision(last);
+                cursors.add(cursor);
+            }
+        }
+        List<SyncChange> changes = cursors.isEmpty() ? Collections.<SyncChange>emptyList()
+                : cloudDiskFileDAO.listSyncChanges(request.getDriveId(), cursors, pageSize + 1);
+        boolean complete = changes.size() <= pageSize;
+        Map<Integer, Long> emitted = new LinkedHashMap<>(previous);
+        List<CloudDiskFile> rows = new ArrayList<>();
+        for (SyncChange change : changes) {
+            if (rows.size() == pageSize) break;
+            rows.add(change);
+            emitted.put(change.getUserId(), change.getRevision());
+        }
+        // 最后一页必须追到本次快照中的最新版本，记录缺失时退回全量以修复缓存。
+        if (complete && !current.equals(emitted)) return false;
+        result.setSyncVersions(emitted);
+        result.setIncremental(true);
+        result.setCloudDiskFiles(rows);
+        result.setComplete(complete);
+        result.setNextId(0);
+        return true;
+    }
+
     @Override
+    /** 批量精确查询，成功返回空数组才表示目标不存在，最大 300 个路径。 */
     public List<CloudDiskFile> lookupSyncFiles(SyncLookupRequest request) {
         if (request == null || request.getDriveId() == null || request.getDriveId().trim().isEmpty()
                 || request.getKeys() == null || request.getKeys().isEmpty() || request.getKeys().size() > 300) {
@@ -361,6 +438,7 @@ public class ExternalInterfaceServiceImpl implements ExternalInterfaceService {
     }
 
     @Override
+    /** 保持顾问或文案的客户归属规则，仅查询创建目录所需的客户 ID 与姓名。 */
     public List<String> getUserData(Integer adminUserId) {
         if (adminUserId == null || adminUserId <= 0) {
             throw new IllegalArgumentException("adminUserId必须为正整数");
@@ -390,7 +468,7 @@ public class ExternalInterfaceServiceImpl implements ExternalInterfaceService {
         if (userIds == null || userIds.isEmpty()) {
             return Collections.emptyList();
         }
-        List<UserDO> users = userDAO.listByIds(userIds);
+        List<UserDO> users = userDAO.listNamesForSync(userIds);
         if (users == null || users.isEmpty()) {
             return Collections.emptyList();
         }

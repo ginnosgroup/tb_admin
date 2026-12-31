@@ -49,6 +49,7 @@
         )
     </insert>
 
+    <!-- 同一云端身份的重试依赖完整唯一索引，排除只有列前缀的索引。 -->
     <select id="countSyncUniqueIndex" resultType="int">
         SELECT COUNT(*) FROM (
             SELECT index_name FROM information_schema.statistics
@@ -59,6 +60,7 @@
         ) sync_unique_indexes
     </select>
 
+    <!-- 一批一条 INSERT，相同 drive_id + file_id 命中唯一键后更新，避免重试插入重复记录。 -->
     <insert id="batchUpsert">
         INSERT INTO b_cloud_disk_file (
             gmt_create,
@@ -104,6 +106,7 @@
                 #{item.hashCode}
             )
         </foreach>
+        <!-- 可空业务字段沿用旧值，避免补 MD5 或重试时清空已有信息。 -->
         ON DUPLICATE KEY UPDATE
             gmt_modify = NOW(),
             applicant_id = COALESCE(VALUES(applicant_id), applicant_id),
@@ -416,7 +419,7 @@
         ORDER BY id ASC
     </select>
 
-    <!-- Deliberately excludes URLs and large/business-only fields. -->
+    <!-- 同步仅取身份、路径、摘要等必要字段，不返回临时链接及大体积业务内容。 -->
     <sql id="syncColumns">
         id, drive_id AS driveId, domain_id AS domainId, user_id AS userId,
         file_id AS fileId, parent_file_id AS parentFileId, name, type,
@@ -424,6 +427,42 @@
         is_delete AS isDelete, adviser_id AS adviserId, official_id AS officialId
     </sql>
 
+    <!-- 安装三张辅助表后才启用增量，实际是否开放还取决于 epoch 是否已发布。 -->
+    <select id="countSyncDeltaTables" resultType="int">
+        SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()
+          AND table_name IN ('b_cloud_sync_epoch','b_cloud_sync_counter','b_cloud_sync_change')
+    </select>
+
+    <!-- 依靠组合索引按客户取最大版本，epoch 存在但客户没有变化时仍返回有效标识。 -->
+    <select id="listSyncHeads" resultType="org.zhinanzhen.b.service.pojo.SyncHead">
+        SELECT e.epoch, h.user_id AS userId, h.revision FROM b_cloud_sync_epoch e
+        LEFT JOIN (
+            SELECT user_id, MAX(revision) AS revision FROM b_cloud_sync_change
+            WHERE drive_id = #{driveId} AND user_id IN
+            <foreach collection="userIds" item="uid" open="(" close=")" separator=",">#{uid}</foreach>
+            GROUP BY drive_id, user_id
+        ) h ON 1 = 1
+        WHERE e.id = 1
+    </select>
+
+    <!-- 变更表保留旧范围的记录。业务行被移动、软删或硬删后，LEFT JOIN 未命中即返回删除标记。
+         客户端按 c.source_id 删除旧缓存，因此删除标记无需具有阿里云 fileId。 -->
+    <select id="listSyncChanges" resultType="org.zhinanzhen.b.service.pojo.SyncChange">
+        SELECT c.source_id AS id, c.user_id AS userId, c.drive_id AS driveId, c.revision,
+               IF(f.id IS NULL, 1, 0) AS isDelete, f.domain_id AS domainId, f.file_id AS fileId,
+               f.parent_file_id AS parentFileId, f.name, f.type, f.relative_path AS relativePath,
+               f.file_size AS fileSize, f.hash_code AS hashCode, f.adviser_id AS adviserId, f.official_id AS officialId
+        FROM b_cloud_sync_change c
+        LEFT JOIN b_cloud_disk_file f ON f.id = c.source_id AND f.user_id = c.user_id
+            AND BINARY f.drive_id = BINARY c.drive_id AND f.is_delete = 0
+        WHERE c.drive_id = #{driveId} AND
+        <foreach collection="cursors" item="cursor" separator=" OR " open="(" close=")">
+            (c.user_id = #{cursor.userId} AND c.revision &gt; #{cursor.revision})
+        </foreach>
+        ORDER BY c.user_id, c.revision LIMIT #{limit}
+    </select>
+
+    <!-- 全量按递增 id 翻页，空客户范围明确返回零行，防止误读整个网盘。 -->
     <select id="listForSyncPage" resultType="org.zhinanzhen.b.service.pojo.CloudDiskFile">
         SELECT <include refid="syncColumns"/> FROM b_cloud_disk_file
         WHERE drive_id = #{driveId} AND is_delete = 0 AND id &gt; #{afterId}
@@ -437,6 +476,7 @@
         ORDER BY id ASC LIMIT #{limit}
     </select>
 
+    <!-- 上传前对未知路径批量精确核对，成功返回空集才可以判断不存在。 -->
     <select id="lookupForSync" resultType="org.zhinanzhen.b.service.pojo.CloudDiskFile">
         SELECT <include refid="syncColumns"/> FROM b_cloud_disk_file
         WHERE drive_id = #{driveId} AND is_delete = 0

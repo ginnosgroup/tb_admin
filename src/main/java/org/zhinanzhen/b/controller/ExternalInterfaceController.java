@@ -1,6 +1,7 @@
 package org.zhinanzhen.b.controller;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 import org.zhinanzhen.b.dao.pojo.OfficialDO;
@@ -50,6 +51,7 @@ public class ExternalInterfaceController extends BaseController {
         }
     }
 
+    /** 客户端持久化队列的整批写入入口，只有成功处理整批才返回确认数量。 */
     @RequestMapping(value = "/batchUpsertCloudDiskFiles", method = RequestMethod.POST)
     @ResponseBody
     public Response<Integer> batchUpsertCloudDiskFiles(@RequestBody List<CloudDiskFile> cloudDiskFiles,
@@ -58,6 +60,11 @@ public class ExternalInterfaceController extends BaseController {
             super.setPostHeader(response);
             Integer processed = externalInterfaceService.batchUpsertCloudDiskFiles(cloudDiskFiles);
             return new Response<Integer>(0, "Batch upsert succeeded", processed);
+        } catch (PessimisticLockingFailureException e) {
+            // 服务事务已回滚，返回 429 和等待时间，让客户端稍后重试同一幂等批次。
+            response.setStatus(429);
+            response.setHeader("Retry-After", "2");
+            return new Response<Integer>(429, "Metadata busy, retry later", 0);
         } catch (IllegalArgumentException e) {
             return new Response<Integer>(1, e.getMessage(), 0);
         } catch (Exception e) {
@@ -65,6 +72,7 @@ public class ExternalInterfaceController extends BaseController {
         }
     }
 
+    /** 协议 2 统一支持全量和增量，旧请求保留原入口，账号以已登录会话为准。 */
     @RequestMapping(value = "/syncBootstrap", method = RequestMethod.POST)
     @ResponseBody
     public Response<SyncBootstrapData> syncBootstrap(@RequestBody SyncBootstrapRequest request,
@@ -90,6 +98,7 @@ public class ExternalInterfaceController extends BaseController {
         }
     }
 
+    /** 上传前对未知路径集中确认，校验登录后交给服务层检查范围及批量大小。 */
     @RequestMapping(value = "/syncLookup", method = RequestMethod.POST)
     @ResponseBody
     public Response<List<CloudDiskFile>> syncLookup(@RequestBody SyncLookupRequest request,

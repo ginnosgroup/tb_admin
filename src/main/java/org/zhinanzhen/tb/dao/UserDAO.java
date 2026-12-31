@@ -90,6 +90,9 @@ public interface UserDAO {
 
     public List<UserDO> listByIds(@Param("ids") List<Integer> ids);
 
+    /** 同步目录只需要 ID 和姓名，避免为启动读取完整客户资料。 */
+    List<UserDO> listNamesForSync(@Param("ids") List<Integer> ids);
+
     public List<UserAdviserDO> listUserAdviserByUserIds(@Param("userIds") List<Integer> userIds);
 
     public List<UserDO> listByRecommendOpenIds(@Param("recommendOpenIds") List<String> recommendOpenIds);
